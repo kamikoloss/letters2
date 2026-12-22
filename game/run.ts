@@ -5,7 +5,8 @@ import { WORDS, getWord } from './words'
 
 export const SHOP_SIZE = 5
 export const BENCH_SIZE = 6
-export const COINS_PER_ROUND = 10
+export const FIRST_COINS = 10
+export const COINS_PER_ROUND = 5
 export const REROLL_COST = 1
 export const WINS_TO_CLEAR = 7
 export const MAX_LIVES = 4
@@ -36,7 +37,7 @@ export function createRun(rng: Rng): Run {
     round: 1,
     wins: 0,
     lives: MAX_LIVES,
-    coins: COINS_PER_ROUND,
+    coins: FIRST_COINS,
     shop: rollShop(rng),
     bench: [],
     board: [],
@@ -69,7 +70,7 @@ export function getBoardPrice(board: readonly Piece[]): number {
 
 /** そのラウンドまでにもらえるコインの合計 = 盤面の価格の上限 */
 export function getMaxBoardPrice(round: number): number {
-  return COINS_PER_ROUND * round
+  return FIRST_COINS + COINS_PER_ROUND * (round - 1)
 }
 
 export function canBuy(run: Run, shopIndex: number): boolean {

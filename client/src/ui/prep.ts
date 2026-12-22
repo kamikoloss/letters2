@@ -1,4 +1,5 @@
-import { CROSS_BONUS, checkPlacement, getCells, type Piece } from '../../../game/board'
+import { checkPlacement, getCells, type Piece } from '../../../game/board'
+import { buildProgram, countFrames, getMaxHp } from '../../../game/program'
 import {
   BENCH_SIZE,
   MAX_LIVES,
@@ -18,7 +19,7 @@ import { saveRun } from '../storage'
 import { getWord } from '../../../game/words'
 import { h } from './dom'
 import { isDragging, makeDraggable, type Drop } from './drag'
-import { countCrosses, createBoardEl, createPieceEl, describeWord } from './piece'
+import { createBoardEl, createFrameMeter, createPieceEl } from './piece'
 
 interface PrepHandlers {
   onBattle: () => void
@@ -161,7 +162,11 @@ export function showPrep(
       return h(
         'div',
         { class: 'info' },
-        h('p', { class: 'hint' }, '単語を盤面へドラッグ。同じ文字を重ねると、両方の効果が上がります。'),
+        h(
+          'p',
+          { class: 'hint' },
+          '名辞を盤面へドラッグ。番号の順に、1 文字 1 フレームで実行されます。同じ文字を重ねると、その分だけ早くつながります。',
+        ),
       )
     }
     const shopIndex = selected.type === 'shop' ? selected.index : -1
@@ -169,7 +174,8 @@ export function showPrep(
     const wordId = piece?.wordId ?? run.shop[shopIndex]
     if (!wordId) return h('div', { class: 'info' })
     const placed = piece && getPlaced(piece.uid)
-    const crosses = placed ? countCrosses(run.board, placed) : 0
+    const program = buildProgram(run.board)
+    const order = program.findIndex((step) => step.piece.uid === placed?.uid)
     const word = getWord(wordId)
     const button = (label: string, onclick: () => void, disabled = false) =>
       h('button', { type: 'button', onclick, disabled }, label)
@@ -181,9 +187,10 @@ export function showPrep(
         { class: 'name' },
         h('strong', {}, word.letters),
         ` ${word.meaning}`,
-        crosses > 0 && h('em', {}, `交差 ${crosses} (+${Math.round(CROSS_BONUS * crosses * 100)}%)`),
+        order >= 0 && h('em', {}, `${order + 1} 番目に実行`),
       ),
-      h('p', {}, describeWord(wordId, crosses)),
+      h('p', {}, word.description),
+      createFrameMeter(wordId, program[order]?.frames),
       h(
         'div',
         { class: 'buttons' },
@@ -242,7 +249,16 @@ export function showPrep(
           h('div', {}, h('dt', {}, 'ライフ'), h('dd', {}, `${run.lives}/${MAX_LIVES}`)),
           h('div', { class: 'coins' }, h('dt', {}, 'コイン'), h('dd', {}, String(run.coins))),
         ),
-        h('section', { class: 'main' }, boardEl, h('p', { class: 'message', role: 'status' }, message)),
+        h(
+          'section',
+          { class: 'main' },
+          boardEl,
+          h(
+            'p',
+            { class: message ? 'message error' : 'message', role: 'status' },
+            message || `1 周 ${countFrames(buildProgram(run.board))}F　体力 ${getMaxHp(run.board)}`,
+          ),
+        ),
         h(
           'section',
           { class: 'side' },

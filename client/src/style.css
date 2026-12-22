@@ -8,10 +8,8 @@
   --gold: #ffcb3d;
   --attack: #d5493f;
   --guard: #2f6fc4;
-  --heal: #2a8a58;
-  --poison: #7f4bb8;
-  --charge: #14808b;
-  --slow: #56607c;
+  --move: #2a8a58;
+  --condition: #7f4bb8;
 }
 
 * {
@@ -125,17 +123,11 @@ header {
 .kind-guard {
   --color: var(--guard);
 }
-.kind-heal {
-  --color: var(--heal);
+.kind-move {
+  --color: var(--move);
 }
-.kind-poison {
-  --color: var(--poison);
-}
-.kind-charge {
-  --color: var(--charge);
-}
-.kind-slow {
-  --color: var(--slow);
+.kind-condition {
+  --color: var(--condition);
 }
 
 .cell,
@@ -171,7 +163,7 @@ header {
   font-weight: inherit;
 }
 
-/* 1 文字目の目印 */
+/* 1 文字目の目印. 盤面では代わりに実行順の番号を出す */
 .first::after {
   content: '';
   position: absolute;
@@ -181,6 +173,27 @@ header {
   height: 14%;
   border-radius: 50%;
   background: #fff;
+}
+
+.placed .first::after {
+  display: none;
+}
+
+.order {
+  position: absolute;
+  left: calc(var(--cell) * var(--x));
+  top: calc(var(--cell) * var(--y));
+  min-width: calc(var(--cell) * 0.36);
+  height: calc(var(--cell) * 0.36);
+  padding: 0 2px;
+  border-radius: calc(var(--cell) * 0.18);
+  color: #fff;
+  background: var(--ink);
+  font:
+    700 calc(var(--cell) * 0.26) / calc(var(--cell) * 0.36) system-ui,
+    sans-serif;
+  text-align: center;
+  pointer-events: none;
 }
 
 .link {
@@ -298,8 +311,51 @@ dd {
 
 .message {
   min-height: 24px;
-  color: #a32219;
   font-weight: 700;
+}
+
+.message.error {
+  color: #a32219;
+}
+
+/* フレームメーター. 1 文字が 1 フレーム */
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.meter span {
+  width: 24px;
+  border-radius: 5px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+}
+
+.meter small {
+  margin-left: 4px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.startup {
+  background: #2a8a58;
+}
+
+.active {
+  background: #d5493f;
+}
+
+.recovery {
+  background: #2f6fc4;
+}
+
+.meter .cut {
+  opacity: 0.35;
+  text-decoration: line-through;
 }
 
 .side {
@@ -312,7 +368,7 @@ dd {
   display: grid;
   align-content: start;
   gap: 4px;
-  min-height: 124px;
+  min-height: 158px;
   padding: 10px 14px;
   border-radius: 14px;
   background: var(--panel);
@@ -435,56 +491,36 @@ dd {
 .battle {
   display: grid;
   align-content: center;
-  gap: 16px;
+  gap: 12px;
   max-width: 860px;
   min-height: 100dvh;
   margin: auto;
   padding: 16px;
 }
 
-.battle header {
-  flex-wrap: wrap;
-}
-
 .clock {
-  margin-right: 8px;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
 
-.fighters {
+.pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
 
-.fighter {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
+.status h2 {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.fighter .board {
-  --cell: min(52px, (50vw - 28px) / 6, (100dvh - 330px) / 6);
-}
-
-.fighter .cell {
-  cursor: default;
-}
-
-/* 発動までの溜まり具合. 溜まるほど明るくなる */
-.fighter .cell::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: rgb(20 30 60 / 50%);
-  transform: scaleY(calc(1 - var(--charge, 0)));
-  transform-origin: top;
+.guard-stock.broken {
+  color: #a32219;
 }
 
 .bar {
   position: relative;
-  width: 100%;
   height: 26px;
   overflow: hidden;
   border-radius: 13px;
@@ -494,7 +530,12 @@ dd {
 .hp {
   position: absolute;
   inset: 0 auto 0 0;
-  background: var(--heal);
+  background: var(--move);
+}
+
+/* 相手の体力は, 格ゲーと同じく中央に向かって減らす */
+.enemy .hp {
+  inset: 0 0 0 auto;
 }
 
 .hp-text {
@@ -507,69 +548,143 @@ dd {
   text-align: center;
 }
 
-.status {
-  min-height: 23px;
-  font-weight: 700;
+.field {
+  --unit: calc(100% / var(--width));
+  position: relative;
+  height: clamp(130px, 26vw, 220px);
+  overflow: hidden;
+  border-bottom: 10px solid var(--deep);
+  border-radius: 14px;
+  background: rgb(244 250 255 / 35%);
 }
 
-.stage {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 130px;
+.shark,
+.wave,
+.popup {
+  position: absolute;
+  left: calc(var(--unit) * (var(--x) + 0.5));
+  translate: -50% 0;
 }
 
 .shark {
-  max-width: min(100%, 220px);
-  max-height: 100%;
+  bottom: calc(4% + var(--y, 0) * 46%);
+  width: calc(var(--unit) * 1.6);
   transition:
-    opacity 0.4s,
-    rotate 0.4s;
+    left var(--frame) linear,
+    bottom var(--frame) ease-out;
 }
 
-.enemy .shark {
-  transform: scaleX(-1);
+.shark img {
+  display: block;
+  width: 100%;
+  transform: scaleX(var(--dir));
 }
 
-.down .shark {
+.shark.stunned img {
+  filter: brightness(1.5) saturate(0.4);
+  rotate: calc(var(--dir) * -14deg);
+}
+
+.shark.guarding::after {
+  content: '';
+  position: absolute;
+  inset: -12% -4%;
+  border: 4px solid var(--guard);
+  border-radius: 50%;
+}
+
+.shark.down img {
   rotate: 170deg;
   opacity: 0.5;
 }
 
-.popups {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+.wave {
+  bottom: 14%;
+  width: calc(var(--unit) * 0.6);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 25%, #5fd0f5 60%, #2f6fc4);
+  transition: left var(--frame) linear;
 }
 
 .popup {
-  position: absolute;
-  top: 40%;
+  top: 22%;
   color: var(--attack);
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 800;
   white-space: nowrap;
   -webkit-text-stroke: 4px #fff;
   paint-order: stroke fill;
+  pointer-events: none;
   animation: rise 0.8s ease-out forwards;
 }
 
-.popup.heal {
-  color: var(--heal);
-}
-.popup.guard {
+.popup.guard,
+.popup.guardBreak,
+.popup.clash {
   color: var(--guard);
-}
-.popup.poison {
-  color: var(--poison);
+  font-size: 17px;
 }
 
 @keyframes rise {
   to {
-    transform: translateY(-50px);
+    transform: translateY(-30px);
     opacity: 0;
   }
+}
+
+.controls {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.controls button {
+  padding: 0 12px;
+}
+
+.brain {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+}
+
+.brain .board {
+  --cell: min(46px, (50vw - 28px) / 6, (100dvh - 420px) / 6);
+}
+
+.brain .cell {
+  cursor: default;
+}
+
+.brain .piece {
+  opacity: 0.55;
+}
+
+.brain .piece.running {
+  opacity: 1;
+}
+
+.brain .cross {
+  opacity: 0.6;
+}
+
+.brain .lit {
+  color: var(--ink);
+  background: #fff;
+  opacity: 1;
+  box-shadow: inset 0 0 0 3px var(--ink);
+}
+
+.current {
+  min-height: 23px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.current.ng {
+  color: var(--condition);
 }
 
 .loading {
@@ -621,7 +736,7 @@ dialog .buttons {
   }
 
   .prep .board {
-    --cell: min(48px, (100vw - 32px) / 6, (100dvh - 572px) / 6);
+    --cell: min(48px, (100vw - 32px) / 6, (100dvh - 608px) / 6);
   }
 
   .prep .main {
@@ -649,21 +764,28 @@ dialog .buttons {
   }
 
   .info {
-    min-height: 110px;
+    min-height: 146px;
     padding: 8px 12px;
   }
 
-  .fighters {
+  .battle {
+    padding: 12px;
+  }
+
+  .pair {
     gap: 12px;
   }
 
-  .stage {
-    height: 90px;
+  .current {
+    min-height: 42px;
+    font-size: 13px;
+    text-align: center;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shark {
+  .shark,
+  .wave {
     transition: none;
   }
 

@@ -5,8 +5,8 @@ import type { Run } from '../../game/run'
 import { hasWord } from '../../game/words'
 
 // データ構造を変えたときは末尾の番号を上げる (古い保存データは読まれなくなる)
-const RUN_KEY = 'letters2:run:1'
-const GHOSTS_KEY = 'letters2:ghosts:1'
+const RUN_KEY = 'letters2:run:2'
+const GHOSTS_KEY = 'letters2:ghosts:2'
 const MAX_GHOSTS = 100
 
 // プライベートモードなどで localStorage が使えなくても遊べるようにする

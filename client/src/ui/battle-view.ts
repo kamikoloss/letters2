@@ -1,25 +1,20 @@
+import type { PlacedPiece } from '../../../game/board'
 import {
   Battle,
-  FATIGUE_START,
-  STEPS_PER_SECOND,
-  type AmountEvent,
+  FIELD_WIDTH,
+  MAX_GUARD,
+  TIME_LIMIT,
   type BattleEvent,
+  type Fighter,
 } from '../../../game/battle'
-import type { PlacedPiece } from '../../../game/board'
 import type { Opponent } from '../../../game/opponent'
 import { h } from './dom'
 import { createBoardEl } from './piece'
 
+/** 等速のときの 1 フレームの長さ (ミリ秒) */
+const FRAME_MS = 200
 const SPEEDS = [1, 2, 4]
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
-
-const POPUP_TEXT: Record<AmountEvent['type'], (n: number) => string> = {
-  damage: (n) => `-${n}`,
-  poison: (n) => `毒 -${n}`,
-  fatigue: (n) => `疲労 -${n}`,
-  heal: (n) => `+${n}`,
-  guard: (n) => `盾 +${n}`,
-}
 
 interface BattleOptions {
   round: number
@@ -28,16 +23,30 @@ interface BattleOptions {
   enemyImage: string
 }
 
-/**
- * 戦闘を再生する. 終わったら解決する Promise を返す
- */
+function getEventText(event: BattleEvent): string | null {
+  switch (event.type) {
+    case 'hit':
+      return `-${event.amount}`
+    case 'guard':
+      return 'ガード'
+    case 'guardBreak':
+      return 'ガード切れ'
+    case 'clash':
+      return '相殺'
+    default:
+      return null
+  }
+}
+
+/** 戦闘を再生する. 終わったら解決する Promise を返す */
 export function playBattle(
   root: HTMLElement,
   { round, board, opponent, enemyImage }: BattleOptions,
 ): Promise<void> {
   return new Promise((resolve) => {
-    const battle = new Battle(board, opponent.board, round)
+    const battle = new Battle(board, opponent.board)
     let speed = SPEEDS[0]
+    let isPaused = false
     let elapsed = 0
     let last: number | null = null
 
@@ -46,29 +55,42 @@ export function playBattle(
       { name: opponent.name, image: enemyImage, board: opponent.board },
     ].map(({ name, image, board: pieces }, side) => {
       const boardEl = createBoardEl(pieces)
-      const parts = {
-        hpBar: h('i', { class: 'hp' }),
-        hpText: h('span', { class: 'hp-text' }),
-        status: h('p', { class: 'status' }),
-        shark: h('img', { class: 'shark', src: image, alt: '' }),
-        popups: h('div', { class: 'popups' }),
+      const hpBar = h('i', { class: 'hp' })
+      const hpText = h('span', { class: 'hp-text' })
+      const guard = h('span', { class: 'guard-stock' })
+      const current = h('p', { class: 'current' })
+      const image_ = h('img', { src: image, alt: name })
+      return {
+        hpBar,
+        hpText,
+        guard,
+        current,
+        shark: h('div', { class: 'shark' }, image_),
         pieceEls: new Map(
           [...boardEl.querySelectorAll<HTMLElement>('.piece')].map((el) => [Number(el.dataset.uid), el]),
         ),
+        crossEls: new Map(
+          [...boardEl.querySelectorAll<HTMLElement>('.cross')].map((el) => [el.dataset.cell, el]),
+        ),
+        lit: [] as HTMLElement[],
+        status: h(
+          'section',
+          { class: side === 0 ? 'status you' : 'status enemy' },
+          h('h2', {}, name, guard),
+          h('div', { class: 'bar' }, hpBar, hpText),
+        ),
+        brain: h('section', { class: 'brain' }, current, boardEl),
       }
-      const el = h(
-        'section',
-        { class: side === 0 ? 'fighter you' : 'fighter enemy' },
-        h('h2', {}, name),
-        h('div', { class: 'bar' }, parts.hpBar, parts.hpText),
-        parts.status,
-        h('div', { class: 'stage' }, parts.shark, parts.popups),
-        boardEl,
-      )
-      return { ...parts, el }
     })
 
+    const field = h(
+      'div',
+      { class: 'field', style: `--width:${FIELD_WIDTH}` },
+      ...sides.map(({ shark }) => shark),
+    )
+    const waveEls = new Map<number, HTMLElement>()
     const clock = h('p', { class: 'clock' })
+
     const speedButton = h(
       'button',
       {
@@ -76,83 +98,144 @@ export function playBattle(
         onclick: () => {
           speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]
           speedButton.textContent = `速さ ×${speed}`
+          field.style.setProperty('--frame', `${FRAME_MS / speed}ms`)
         },
       },
       `速さ ×${speed}`,
     )
+    const pauseButton = h(
+      'button',
+      {
+        type: 'button',
+        onclick: () => {
+          isPaused = !isPaused
+          pauseButton.textContent = isPaused ? '再開' : '停止'
+          stepButton.disabled = !isPaused
+        },
+      },
+      '停止',
+    )
+    const stepButton = h('button', { type: 'button', disabled: true, onclick: () => advance() }, 'コマ送り')
     const skipButton = h('button', { type: 'button', onclick: () => battle.finish() }, 'スキップ')
 
-    const draw = () => {
-      battle.fighters.forEach((fighter, side) => {
-        const { hpBar, hpText, status, pieceEls } = sides[side]
-        hpBar.style.width = `${(fighter.hp / fighter.maxHp) * 100}%`
-        hpText.textContent = `${fighter.hp} / ${fighter.maxHp}`
-        status.textContent = [
-          fighter.guard > 0 && `ガード ${fighter.guard}`,
-          fighter.poison > 0 && `毒 ${fighter.poison}/秒`,
-        ]
-          .filter(Boolean)
-          .join('　')
-        for (const { piece, timer, cooldown } of fighter.units) {
-          pieceEls.get(piece.uid)?.style.setProperty('--charge', String(Math.min(1, timer / cooldown)))
-        }
-      })
-      const time = battle.time / STEPS_PER_SECOND
-      clock.textContent = time > FATIGUE_START ? `${time.toFixed(1)} 秒 疲労中` : `${time.toFixed(1)} 秒`
+    const drawFighter = (fighter: Fighter, side: number) => {
+      const { hpBar, hpText, guard, current, shark, pieceEls, crossEls } = sides[side]
+      hpBar.style.width = `${(fighter.hp / fighter.maxHp) * 100}%`
+      hpText.textContent = `${fighter.hp} / ${fighter.maxHp}`
+      guard.textContent = fighter.guard > 0 ? `ガード ${fighter.guard}/${MAX_GUARD}` : 'ガード切れ'
+      guard.classList.toggle('broken', fighter.guard === 0)
+
+      shark.style.setProperty('--x', String(fighter.x))
+      shark.style.setProperty('--y', fighter.air > 0 ? '1' : '0')
+      shark.style.setProperty('--dir', String(fighter.facing))
+      shark.classList.toggle('stunned', fighter.stun > 0)
+      shark.classList.toggle('guarding', fighter.isGuarding && fighter.guard > 0)
+
+      // 実行中の名辞と文字を光らせる
+      sides[side].lit.forEach((el) => el.classList.remove('running', 'lit'))
+      const lit: HTMLElement[] = []
+      for (const { step, letter } of fighter.executed) {
+        const { piece } = fighter.program[step]
+        const pieceEl = pieceEls.get(piece.uid)
+        const cell = pieceEl?.querySelector<HTMLElement>(`[data-index="${letter}"]`)
+        if (!pieceEl || !cell) continue
+        pieceEl.classList.add('running')
+        cell.classList.add('lit')
+        lit.push(pieceEl, cell)
+        const x = piece.x + Number(cell.style.getPropertyValue('--x'))
+        const y = piece.y + Number(cell.style.getPropertyValue('--y'))
+        const cross = crossEls.get(`${x},${y}`)
+        if (!cross) continue
+        cross.classList.add('lit')
+        lit.push(cross)
+      }
+      sides[side].lit = lit
+
+      const latest = fighter.executed.at(-1)
+      if (fighter.stun > 0) current.textContent = 'のけぞり中'
+      else if (latest) {
+        const { word } = fighter.program[latest.step]
+        current.textContent = `${word.letters} ${word.meaning}`
+      }
     }
 
-    const popup = ({ side, type, amount }: AmountEvent) => {
-      const el = h('span', { class: `popup ${type}` }, POPUP_TEXT[type](amount))
-      el.style.left = `${15 + Math.random() * 50}%`
-      el.addEventListener('animationend', () => el.remove())
-      sides[side].popups.append(el)
+    const draw = () => {
+      battle.fighters.forEach(drawFighter)
+      const alive = new Set(battle.waves.map(({ id }) => id))
+      for (const [id, el] of waveEls) {
+        if (alive.has(id)) continue
+        el.remove()
+        waveEls.delete(id)
+      }
+      for (const { id, x, dir } of battle.waves) {
+        let el = waveEls.get(id)
+        if (!el) {
+          el = h('div', { class: 'wave' })
+          waveEls.set(id, el)
+          field.append(el)
+        }
+        el.style.setProperty('--x', String(x))
+        el.style.setProperty('--dir', String(dir))
+      }
+      clock.textContent = `残り ${TIME_LIMIT - battle.time}F`
     }
 
     const animate = (event: BattleEvent) => {
-      if (event.type === 'fire') {
-        if (reducedMotion.matches) return
-        sides[event.side].pieceEls.get(event.uid)?.animate(
-          [
-            { filter: 'brightness(1.6)', scale: 1.08 },
-            { filter: 'none', scale: 1 },
-          ],
-          280,
-        )
+      const { shark, current } = sides[event.side]
+      if (event.type === 'condition') {
+        current.classList.toggle('ng', !event.ok)
+        current.append(event.ok ? '：はい' : '：いいえ → 次を飛ばす')
         return
       }
-      popup(event)
-      if (event.type === 'damage' && !reducedMotion.matches) {
-        sides[event.side].shark.animate(
-          [{ translate: '-6px' }, { translate: '6px' }, { translate: '0' }],
-          160,
-        )
+      current.classList.remove('ng')
+      const { facing } = battle.fighters[event.side]
+      if (event.type === 'attack') {
+        if (reducedMotion.matches) return
+        shark.firstElementChild!.animate([{ translate: `${facing * 28}%` }, { translate: '0' }], 220 / speed)
+        return
       }
+      const text = getEventText(event)
+      if (!text) return
+      const popup = h('span', { class: `popup ${event.type}` }, text)
+      popup.style.setProperty('--x', String(battle.fighters[event.side].x))
+      popup.addEventListener('animationend', () => popup.remove())
+      field.append(popup)
+    }
+
+    const advance = () => {
+      if (battle.result) return
+      const events = battle.step()
+      draw()
+      events.forEach(animate)
     }
 
     const tick = (now: number) => {
-      // 別タブから戻ったときに一気に進まないよう, 1 フレームの時間に上限を付ける
-      elapsed += Math.min(100, now - (last ?? now)) * speed
+      // 別タブから戻ったときに一気に進まないよう, 1 回の描画で進む時間に上限を付ける
+      if (!isPaused) elapsed += Math.min(FRAME_MS, now - (last ?? now)) * speed
       last = now
-      const stepMs = 1000 / STEPS_PER_SECOND
-      while (elapsed >= stepMs && !battle.result) {
-        elapsed -= stepMs
-        battle.step().forEach(animate)
+      while (elapsed >= FRAME_MS && !battle.result) {
+        elapsed -= FRAME_MS
+        advance()
       }
-      draw()
       if (!battle.result) return requestAnimationFrame(tick)
-      if (battle.result === 'win') sides[1].el.classList.add('down')
-      else if (battle.result === 'lose') sides[0].el.classList.add('down')
-      else sides.forEach(({ el }) => el.classList.add('down'))
-      skipButton.disabled = true
-      setTimeout(() => resolve(), reducedMotion.matches ? 0 : 700)
+
+      draw()
+      if (battle.result !== 'win') sides[0].shark.classList.add('down')
+      if (battle.result !== 'lose') sides[1].shark.classList.add('down')
+      for (const button of [speedButton, pauseButton, stepButton, skipButton]) button.disabled = true
+      setTimeout(() => resolve(), reducedMotion.matches ? 0 : 900)
     }
 
+    field.style.setProperty('--frame', `${FRAME_MS}ms`)
     root.replaceChildren(
       h(
         'div',
         { class: 'battle' },
-        h('header', {}, h('h1', {}, `ラウンド ${round}`), clock, speedButton, skipButton),
-        h('div', { class: 'fighters' }, ...sides.map(({ el }) => el)),
+        h('header', {}, h('h1', {}, `ラウンド ${round}`), clock),
+        h('div', { class: 'pair' }, ...sides.map(({ status }) => status)),
+        field,
+        h('div', { class: 'controls' }, speedButton, pauseButton, stepButton, skipButton),
+        h('div', { class: 'pair' }, ...sides.map(({ brain }) => brain)),
       ),
     )
     draw()

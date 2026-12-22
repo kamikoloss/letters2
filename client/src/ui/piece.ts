@@ -1,16 +1,9 @@
-import {
-  checkPlacement,
-  getCells,
-  getEffects,
-  getSize,
-  type Piece,
-  type PlacedPiece,
-} from '../../../game/board'
-import { STEPS_PER_SECOND } from '../../../game/battle'
-import { getWord, type EffectKind } from '../../../game/words'
+import { getCells, getSize, type Piece, type PlacedPiece } from '../../../game/board'
+import { buildProgram } from '../../../game/program'
+import { getPhases, getWord, type Phase } from '../../../game/words'
 import { h } from './dom'
 
-/** 単語の見た目を作る. 1 マスの大きさは CSS 変数 --cell で決まる */
+/** 名辞の見た目を作る. 1 マスの大きさは CSS 変数 --cell で決まる */
 export function createPieceEl(
   piece: Pick<Piece, 'wordId' | 'rot'>,
   props: Record<string, string | number> = {},
@@ -20,7 +13,7 @@ export function createPieceEl(
   const { w, h: height } = getSize(cells)
   const el = h('div', {
     ...props,
-    class: `piece kind-${word.effects[0].kind} ${props.class ?? ''}`,
+    class: `piece kind-${word.kind} ${props.class ?? ''}`,
     style: `--w:${w};--h:${height}`,
   })
   // 読む順につながりが分かるように, 隣の文字との間を橋でつなぐ
@@ -40,15 +33,18 @@ export function createPieceEl(
   return el
 }
 
-/** 盤面全体を作る. pieceProps で単語ごとの属性を足せる */
+/** 盤面全体を作る. pieceProps で名辞ごとの属性を足せる */
 export function createBoardEl(
   board: readonly PlacedPiece[],
   pieceProps: (piece: PlacedPiece) => Record<string, string | number> = () => ({}),
 ): HTMLElement {
   const el = h('div', { class: 'board' })
   const seen = new Set<string>()
-  const crosses: HTMLElement[] = []
-  for (const piece of board) {
+  // 重なったマスと実行順の番号は, 名辞より手前に出す
+  const overlays: HTMLElement[] = []
+  const firstCells = new Map<string, number>()
+
+  buildProgram(board).forEach(({ piece, word }, order) => {
     const pieceEl = createPieceEl(piece, { 'data-uid': piece.uid, ...pieceProps(piece) })
     pieceEl.classList.add('placed')
     pieceEl.style.setProperty('--px', String(piece.x))
@@ -56,35 +52,41 @@ export function createBoardEl(
     el.append(pieceEl)
     getCells(piece).forEach(([cx, cy], i) => {
       const [x, y] = [piece.x + cx, piece.y + cy]
-      if (seen.has(`${x},${y}`)) {
-        const letter = getWord(piece.wordId).letters[i]
-        crosses.push(h('span', { class: 'cross', style: `--x:${x};--y:${y}` }, letter))
+      const key = `${x},${y}`
+      if (seen.has(key)) {
+        overlays.unshift(
+          h('span', { class: 'cross', 'data-cell': key, style: `--x:${x};--y:${y}` }, word.letters[i]),
+        )
       }
-      seen.add(`${x},${y}`)
+      seen.add(key)
+      if (i > 0) return
+      const shift = firstCells.get(key) ?? 0
+      firstCells.set(key, shift + 1)
+      overlays.push(
+        h('span', { class: 'order', style: `--x:${x + shift * 0.55};--y:${y}` }, String(order + 1)),
+      )
     })
-  }
-  // 交差マスは最前面に重ねる
-  el.append(...crosses)
+  })
+  el.append(...overlays)
   return el
 }
 
-const seconds = (amount: number) => (amount / STEPS_PER_SECOND).toFixed(1)
+const PHASE_NAMES: Record<Phase, string> = { startup: '発生前', active: '動作', recovery: '硬直' }
 
-const EFFECT_TEXT: Record<EffectKind, (n: number) => string> = {
-  attack: (n) => `${n} ダメージ`,
-  guard: (n) => `ガード +${n}`,
-  heal: (n) => `HP ${n} 回復`,
-  poison: (n) => `毒 +${n}`,
-  charge: (n) => `交差中の味方を ${seconds(n)} 秒早める`,
-  slow: (n) => `相手の全単語を ${seconds(n)} 秒遅らせる`,
-}
-
-/** 「3.0 秒ごと: 80 ダメージ」のような説明文 */
-export function describeWord(wordId: string, crossCount = 0): string {
-  const effects = getEffects(wordId, crossCount).map(({ kind, amount }) => EFFECT_TEXT[kind](amount))
-  return `${seconds(getWord(wordId).cooldown)} 秒ごと: ${effects.join(' / ')}`
-}
-
-export function countCrosses(board: readonly PlacedPiece[], piece: PlacedPiece): number {
-  return checkPlacement(board, piece).crosses.length
+/** フレームメーター. frames を渡すと, 重なって省略されるフレームも表示する */
+export function createFrameMeter(wordId: string, frames?: readonly number[]): HTMLElement {
+  const word = getWord(wordId)
+  const phases = getPhases(word)
+  return h(
+    'div',
+    { class: 'meter' },
+    ...phases.map((phase, i) =>
+      h(
+        'span',
+        { class: `${phase} ${frames?.[i] === 0 ? 'cut' : ''}`, title: PHASE_NAMES[phase] },
+        word.letters[i],
+      ),
+    ),
+    h('small', {}, `${frames ? frames.filter((n) => n > 0).length : phases.length}F`),
+  )
 }

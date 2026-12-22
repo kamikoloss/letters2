@@ -1,4 +1,4 @@
-import { Battle } from '../../game/battle'
+import { Battle, MAX_GUARD, TIME_LIMIT } from '../../game/battle'
 import { pickLocalOpponent } from '../../game/opponent'
 import { pick } from '../../game/rng'
 import {
@@ -46,7 +46,9 @@ async function startBattle() {
     : pickLocalOpponent(round, run.id, loadGhosts(), Math.random)
 
   // 途中で再読み込みして負けをなかったことにできないよう, 再生前に結果を確定させる
-  const result = new Battle(board, opponent.board, round).finish()
+  const battle = new Battle(board, opponent.board)
+  const result = battle.finish()
+  const reason = battle.fighters.some(({ hp }) => hp === 0) ? 'KO' : '時間切れの判定'
   applyResult(run, result, Math.random)
   const status = getRunStatus(run)
   saveGhost({ runId: run.id, round, board })
@@ -58,14 +60,14 @@ async function startBattle() {
   if (status === 'playing') {
     await openDialog(
       RESULT_TITLE[result],
-      [h('p', {}, `${score}。${COINS_PER_ROUND} コインを受け取りました。`)],
+      [h('p', {}, `${reason}。${score}。${COINS_PER_ROUND} コインを受け取りました。`)],
       ['次へ'],
     )
     startPrep()
     return
   }
   const title = status === 'clear' ? '海の覇者！' : 'ゲームオーバー'
-  await openDialog(title, [h('p', {}, `ラウンド ${round} で終了。${score}。`)], ['もう一度'])
+  await openDialog(title, [h('p', {}, `${reason}。ラウンド ${round} で終了。${score}。`)], ['もう一度'])
   restart()
 }
 
@@ -80,11 +82,15 @@ async function confirmRestart() {
 
 function showHelp() {
   const items = [
-    '毎ラウンド、コインで単語を買い、6×6 の盤面に並べます。',
-    '同じ文字のマスは 1 か所だけ重ねられます。重ねた単語は両方とも、効果が 30% 上がります。',
-    '戦闘は自動です。盤面の単語が一定時間ごとに発動します。',
+    '名辞を買って盤面に並べると、それがサメの行動プログラムになります。',
+    '1 文字目の位置が上の段から、左から順に実行します。1 文字が 1 フレームです。',
+    '同じ文字は 1 か所だけ重ねられます。重ねた文字は 1 回で済むので、動きが早くつながります。',
+    '紫の名辞は条件です。外れると次の名辞を飛ばします。',
+    `攻撃を受けると動作が中断します。ガードは ${MAX_GUARD} 回防ぐと切れて、しばらく使えません。`,
+    '同じ攻撃を続けて出すと、威力が半分になります。',
+    `体力を 0 にすれば勝ち。${TIME_LIMIT} フレームで決着しなければ、残り体力の割合で判定します。`,
     `${WINS_TO_CLEAR} 勝でクリア、${MAX_LIVES} 敗でゲームオーバーです。`,
-    '回転は「回す」ボタンか R キー。ドラッグ中は右クリックでも回せます。',
+    '「回す」ボタンか R キーで回せます。',
   ]
   return openDialog('遊び方', [h('ul', {}, ...items.map((text) => h('li', {}, text)))], ['はじめる'])
 }

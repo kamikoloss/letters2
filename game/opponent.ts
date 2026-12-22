@@ -1,3 +1,4 @@
+import { Battle } from './battle'
 import { BOARD_SIZE, checkPlacement, getCells, getSize, type PlacedPiece } from './board'
 import { pick, type Rng } from './rng'
 import { COINS_PER_ROUND, REROLL_COST, buy, createRun, reroll, rollShop } from './run'
@@ -19,7 +20,7 @@ const BOT_TRIES = 24
 /** 1 ラウンドにショップを見る回数の上限 */
 const BOT_SHOPS = 4
 
-/** プレイヤーと同じ予算とショップで, 盤面を自動で組み立てる */
+/** プレイヤーと同じ予算とショップで, 盤面を適当に組み立てる */
 export function createBotBoard(round: number, rng: Rng): PlacedPiece[] {
   const run = createRun(rng)
   for (let r = 1; r <= round; r++) {
@@ -59,6 +60,27 @@ function findSpot(board: readonly PlacedPiece[], wordId: string, rng: Rng) {
   return best
 }
 
+/** 候補の最大数. 増やすとボットが強くなるが, 作るのに時間がかかる */
+const MAX_BOT_CANDIDATES = 6
+
+/**
+ * 候補を総当たりで戦わせて, 一番強い盤面を返す
+ *
+ * ラウンドが進むほど候補を増やして手強くする
+ */
+export function createStrongBotBoard(round: number, rng: Rng): PlacedPiece[] {
+  const count = Math.min(round, MAX_BOT_CANDIDATES)
+  const candidates = Array.from({ length: count }, () => ({ board: createBotBoard(round, rng), score: 0 }))
+  candidates.forEach((a, i) => {
+    for (const b of candidates.slice(i + 1)) {
+      const result = new Battle(a.board, b.board).finish()
+      if (result === 'win') a.score++
+      if (result === 'lose') b.score++
+    }
+  })
+  return candidates.reduce((best, candidate) => (candidate.score > best.score ? candidate : best)).board
+}
+
 const BOT_NAMES = ['はぐれザメ', 'ねむりザメ', 'まよいザメ', 'ものしりザメ', 'くいしんぼザメ']
 
 /** サーバーに相手がいないときに, 同じラウンドの過去の自分かボットを選ぶ */
@@ -72,5 +94,5 @@ export function pickLocalOpponent(
   if (candidates.length > 0 && rng() < 0.5) {
     return { name: '過去のあなた', board: pick(candidates, rng).board }
   }
-  return { name: pick(BOT_NAMES, rng), board: createBotBoard(round, rng) }
+  return { name: pick(BOT_NAMES, rng), board: createStrongBotBoard(round, rng) }
 }

@@ -23,7 +23,7 @@ function createKv() {
 const match = (GHOSTS: ReturnType<typeof createKv>, body: object) =>
   app.request('/api/match', { method: 'POST', headers, body: JSON.stringify(body) }, { GHOSTS })
 
-const board = [{ uid: 1, wordId: 'fin', rot: 0, x: 0, y: 0 }]
+const board = [{ uid: 1, wordId: 'jab', rot: 0, x: 0, y: 0 }]
 
 describe('POST /api/match', () => {
   it('同じラウンドの他人の盤面を返し, 自分とは当たらない', async () => {
@@ -38,7 +38,14 @@ describe('POST /api/match', () => {
     ['存在しない単語', { board: [{ ...board[0], wordId: 'xxx' }] }],
     ['はみ出し', { board: [{ ...board[0], x: 5 }] }],
     ['不正な回転', { board: [{ ...board[0], rot: 1.5 }] }],
-    ['予算オーバー', { board: [0, 2, 4].map((y, i) => ({ uid: i, wordId: 'anchor', rot: 0, x: 0, y })) }],
+    [
+      '予算オーバー',
+      {
+        board: [0, 2, 4].flatMap((x, i) =>
+          [0, 1].map((n) => ({ uid: i * 2 + n, wordId: n ? 'go' : 'upper', rot: 0, x, y: n * 4 })),
+        ),
+      },
+    ],
     ['不正なラウンド', { round: 0 }],
     ['不正な ID', { runId: '<b>' }],
   ])('%s は拒否して保存しない', async (_, patch) => {

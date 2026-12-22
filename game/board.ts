@@ -1,8 +1,6 @@
-import { getWord, type Effect, type Point } from './words'
+import { getWord, type Point } from './words'
 
 export const BOARD_SIZE = 6
-/** 交差 1 つにつき効果が増える割合 */
-export const CROSS_BONUS = 0.3
 
 /** 所持している単語 */
 export interface Piece {
@@ -92,12 +90,4 @@ export function isValidBoard(board: readonly PlacedPiece[]): boolean {
     new Set(board.map(({ uid }) => uid)).size === board.length &&
     board.every((piece) => checkPlacement(board, piece).ok)
   )
-}
-
-/** 交差ボーナス込みの効果 */
-export function getEffects(wordId: string, crossCount: number): Effect[] {
-  return getWord(wordId).effects.map(({ kind, amount }) => ({
-    kind,
-    amount: Math.round(amount * (1 + CROSS_BONUS * crossCount)),
-  }))
 }

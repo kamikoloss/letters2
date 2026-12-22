@@ -7,6 +7,8 @@ Backpack Battles や Super Auto Pets のような非同期対戦ゲームのプ�
 - うまくいったらフロントは Godot に置き換える予定。ルールは `game/` に置き、`client/` に書かない
 - `game/` は DOM, 通信, 保存に依存させない。乱数は引数の `Rng` で受け取る
 - 戦闘 (`game/battle.ts`) は乱数を使わず、左右を入れ替えても公平になるようにする
+- 装備の数値で殴り合う Backpack Battles 型ではなく、位置とフレームで読み合う格ゲー型にする
+- 負けた理由が画面を見て分かることを優先する
 - API の型は `AppType` を `hono/client` の `hc` に渡して共有する
 - サーバーはクライアントの盤面を信用せず、必ず検証する
 - Cloudflare の操作には wrangler ではなく `cf` を使う
