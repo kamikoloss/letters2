@@ -187,7 +187,7 @@ export function showPrep(
         { class: 'name' },
         h('strong', {}, word.letters),
         ` ${word.meaning}`,
-        order >= 0 && h('em', {}, `${order + 1} 番目に実行`),
+        order >= 0 && h('em', {}, `${order + 1} 番目`),
       ),
       h('p', {}, word.description),
       createFrameMeter(wordId, program[order]?.frames),
