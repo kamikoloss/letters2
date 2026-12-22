@@ -7,14 +7,12 @@ function createKv() {
   const map = new Map<string, { value: string; metadata: unknown }>()
   return {
     map,
-    list: async ({ prefix = '', limit = 1000, cursor = '0' }) => {
-      const start = Number(cursor)
+    list: async ({ prefix = '', limit = 1000 }) => {
       const keys = [...map]
         .filter(([name]) => name.startsWith(prefix))
         .sort(([a], [b]) => (a < b ? -1 : 1))
         .map(([name, { metadata }]) => ({ name, metadata }))
-      const end = start + limit
-      return { keys: keys.slice(start, end), list_complete: end >= keys.length, cursor: String(end) }
+      return { keys: keys.slice(0, limit), list_complete: keys.length <= limit }
     },
     get: async (name: string) => JSON.parse(map.get(name)!.value),
     put: async (name: string, value: string, { metadata }: { metadata: unknown }) =>
@@ -89,14 +87,20 @@ describe('GET /api/history', () => {
         { runId: 'a', round: 2, startedAt: 1000, lastAt: 3000 },
         { runId: 'b', round: 1, startedAt: 2000, lastAt: 2000 },
       ],
+      isPartial: false,
     })
   })
-  it('1 回の list に収まらない記録も最後まで読む', async () => {
+  it('list は 1 回だけで, 最新 50 プレイまで返す', async () => {
     const kv = createKv()
     for (let i = 0; i < 1001; i++) {
       const desc = String(1e13 - i).padStart(13, '0')
       kv.map.set(`1:${desc}:x`, { value: '[]', metadata: { runId: `r${i}` } })
     }
-    expect((await getPlays(kv)).plays).toHaveLength(1001)
+    const list = vi.spyOn(kv, 'list')
+    const { plays, isPartial } = await getPlays(kv)
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(plays).toHaveLength(50)
+    expect(plays[0].runId).toBe('r1000')
+    expect(isPartial).toBe(true)
   })
 })

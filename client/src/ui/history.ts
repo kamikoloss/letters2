@@ -36,17 +36,18 @@ export function showHistory(
   root: HTMLElement,
   /** この端末で進行中のプレイ */
   currentRunId: string | undefined,
-  fetchHistory: () => Promise<Play[]>,
+  fetchHistory: () => Promise<{ plays: Play[]; isPartial: boolean }>,
 ): void {
-  const status = h('p', { role: 'status' }, '30 日以内に遊ばれた履歴を出します。')
+  const status = h('p', { role: 'status' }, '30 日以内の最新 50 プレイまでを出します。')
   const list = h('div', { class: 'list' })
 
   const load = async () => {
     button.disabled = true
     status.textContent = '読み込んでいます…'
     try {
-      const plays = await fetchHistory()
-      status.textContent = plays.length > 0 ? `${plays.length} プレイ` : 'まだだれも遊んでいません。'
+      const { plays, isPartial } = await fetchHistory()
+      const count = `${plays.length} プレイ${isPartial ? ' (記録が多いので一部だけ)' : ''}`
+      status.textContent = plays.length > 0 ? count : 'まだだれも遊んでいません。'
       list.replaceChildren(...(plays.length > 0 ? [createTable(plays, currentRunId)] : []))
     } catch {
       status.textContent = '読み込めませんでした。'

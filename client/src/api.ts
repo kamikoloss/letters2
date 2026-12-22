@@ -31,8 +31,8 @@ export async function fetchOpponentBoard(
 }
 
 /** だれかが遊んだ履歴をもらう. 失敗したときは例外を投げる */
-export async function fetchHistory(): Promise<Play[]> {
+export async function fetchHistory(): Promise<{ plays: Play[]; isPartial: boolean }> {
   const res = await client.api.history.$get()
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return (await res.json()).plays
+  return res.json()
 }

@@ -34,6 +34,10 @@ const GHOST_TTL = 60 * 60 * 24 * 30
 /** 対戦相手の候補にする最新の記録の数 */
 const CANDIDATES = 100
 const MAX_ROUND = 100
+/** 履歴で読む記録の数. KV の list 1 回で読める最大 */
+const HISTORY_RECORDS = 1000
+/** 履歴で返すプレイの数 */
+const HISTORY_PLAYS = 50
 
 /** 新しい記録ほど先に並ぶキー. KV の list は辞書順で返る */
 function createGhostKey(round: number): string {
@@ -46,25 +50,26 @@ function parseGhostKey(name: string): { round: number; time: number } {
   return { round: Number(round), time: 1e13 - Number(desc) }
 }
 
-/** 残っている記録をすべて読み, プレイごとにまとめて新しい順に返す */
-async function listPlays(kv: KVNamespace): Promise<Play[]> {
+/**
+ * 記録をプレイごとにまとめて新しい順に返す
+ *
+ * list は 1 回だけ. 記録が HISTORY_RECORDS 件を超えると一部しか読めず, isPartial が true になる
+ */
+async function listPlays(kv: KVNamespace): Promise<{ plays: Play[]; isPartial: boolean }> {
+  const { keys, list_complete } = await kv.list<GhostMetadata>({ limit: HISTORY_RECORDS })
   const plays = new Map<string, Play>()
-  let cursor: string | undefined
-  do {
-    const page = await kv.list<GhostMetadata>({ cursor })
-    for (const { name, metadata } of page.keys) {
-      if (!metadata) continue
-      const { runId } = metadata
-      const { round, time } = parseGhostKey(name)
-      const play = plays.get(runId) ?? { runId, round, startedAt: time, lastAt: time }
-      play.round = Math.max(play.round, round)
-      play.startedAt = Math.min(play.startedAt, time)
-      play.lastAt = Math.max(play.lastAt, time)
-      plays.set(runId, play)
-    }
-    cursor = page.list_complete ? undefined : page.cursor
-  } while (cursor)
-  return [...plays.values()].sort((a, b) => b.lastAt - a.lastAt)
+  for (const { name, metadata } of keys) {
+    if (!metadata) continue
+    const { runId } = metadata
+    const { round, time } = parseGhostKey(name)
+    const play = plays.get(runId) ?? { runId, round, startedAt: time, lastAt: time }
+    play.round = Math.max(play.round, round)
+    play.startedAt = Math.min(play.startedAt, time)
+    play.lastAt = Math.max(play.lastAt, time)
+    plays.set(runId, play)
+  }
+  const latest = [...plays.values()].sort((a, b) => b.lastAt - a.lastAt).slice(0, HISTORY_PLAYS)
+  return { plays: latest, isPartial: !list_complete }
 }
 
 /** クライアントの値は信用せず, ルール上ありえる盤面だけを受け付ける */
@@ -110,7 +115,7 @@ const app = new Hono<{ Bindings: Bindings }>()
     },
   )
   /** だれかが遊んだ履歴 (デバッグ用) */
-  .get('/api/history', async (c) => c.json({ plays: await listPlays(c.env.GHOSTS) }, 200))
+  .get('/api/history', async (c) => c.json(await listPlays(c.env.GHOSTS), 200))
 
 /** クライアントの hc で使う API の型 */
 export type AppType = typeof app
