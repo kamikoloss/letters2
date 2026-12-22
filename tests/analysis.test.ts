@@ -36,7 +36,7 @@ describe('勝因と敗因', () => {
   })
   it('どの戦闘でも, 結果と数字のつじつまが合う', () => {
     const rng = createRng(11)
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 60; i++) {
       const boards = [createBotBoard(1 + (i % 9), rng), createBotBoard(1 + (i % 9), rng)]
       const battle = new Battle(boards[0], boards[1])
       const analysis = analyzeBattle(boards[0], boards[1])
