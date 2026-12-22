@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import app from '../server/src/index'
 
 const headers = { 'Content-Type': 'application/json' }
@@ -7,13 +7,15 @@ function createKv() {
   const map = new Map<string, { value: string; metadata: unknown }>()
   return {
     map,
-    list: async ({ prefix, limit }: { prefix: string; limit: number }) => ({
-      keys: [...map]
+    list: async ({ prefix = '', limit = 1000, cursor = '0' }) => {
+      const start = Number(cursor)
+      const keys = [...map]
         .filter(([name]) => name.startsWith(prefix))
         .sort(([a], [b]) => (a < b ? -1 : 1))
-        .slice(0, limit)
-        .map(([name, { metadata }]) => ({ name, metadata })),
-    }),
+        .map(([name, { metadata }]) => ({ name, metadata }))
+      const end = start + limit
+      return { keys: keys.slice(start, end), list_complete: end >= keys.length, cursor: String(end) }
+    },
     get: async (name: string) => JSON.parse(map.get(name)!.value),
     put: async (name: string, value: string, { metadata }: { metadata: unknown }) =>
       void map.set(name, { value, metadata }),
@@ -60,5 +62,41 @@ describe('POST /api/match', () => {
       { GHOSTS: createKv() },
     )
     expect(res.status).toBe(400)
+  })
+})
+
+describe('GET /api/history', () => {
+  const getPlays = async (GHOSTS: ReturnType<typeof createKv>) =>
+    (await app.request('/api/history', {}, { GHOSTS })).json()
+
+  it('プレイごとにまとめて, 新しい順に返す', async () => {
+    const kv = createKv()
+    vi.useFakeTimers()
+    try {
+      for (const [time, runId, round] of [
+        [1000, 'a', 1],
+        [2000, 'b', 1],
+        [3000, 'a', 2],
+      ] as const) {
+        vi.setSystemTime(time)
+        await match(kv, { runId, round, board })
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(await getPlays(kv)).toEqual({
+      plays: [
+        { runId: 'a', round: 2, startedAt: 1000, lastAt: 3000 },
+        { runId: 'b', round: 1, startedAt: 2000, lastAt: 2000 },
+      ],
+    })
+  })
+  it('1 回の list に収まらない記録も最後まで読む', async () => {
+    const kv = createKv()
+    for (let i = 0; i < 1001; i++) {
+      const desc = String(1e13 - i).padStart(13, '0')
+      kv.map.set(`1:${desc}:x`, { value: '[]', metadata: { runId: `r${i}` } })
+    }
+    expect((await getPlays(kv)).plays).toHaveLength(1001)
   })
 })

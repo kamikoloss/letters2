@@ -279,7 +279,8 @@ header {
 
 /* 縦長と横長で共通の外枠 */
 .prep,
-.battle {
+.battle,
+.history {
   display: grid;
   width: calc(var(--stage-w) / 16 * 1rem);
   height: calc(var(--stage-h) / 16 * 1rem);
@@ -807,6 +808,47 @@ dd {
   min-height: 100dvh;
   font-size: 1.125rem;
   font-weight: 700;
+}
+
+/* 履歴画面 ------------------------------------------------------------ */
+
+.history {
+  grid-template-rows: auto auto 1fr;
+  gap: 0.375rem;
+}
+
+.history a {
+  color: inherit;
+  font-weight: 700;
+}
+
+.history .list {
+  overflow: auto;
+  border-radius: 0.75rem;
+  background: var(--panel);
+}
+
+.history table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.history th,
+.history td {
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.history em {
+  margin-left: 0.375rem;
+  padding: 1px 0.4375rem;
+  border-radius: 0.5rem;
+  background: var(--gold);
+  font-size: 0.75rem;
+  font-style: normal;
 }
 
 /* ダイアログ ---------------------------------------------------------- */

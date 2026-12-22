@@ -1,6 +1,6 @@
 import { hc } from 'hono/client'
 import { isValidBoard, type PlacedPiece } from '../../game/board'
-import type { AppType } from '../../server/src/index'
+import type { AppType, Play } from '../../server/src/index'
 
 const TIMEOUT = 2500
 
@@ -28,4 +28,11 @@ export async function fetchOpponentBoard(
   } catch {
     return null
   }
+}
+
+/** だれかが遊んだ履歴をもらう. 失敗したときは例外を投げる */
+export async function fetchHistory(): Promise<Play[]> {
+  const res = await client.api.history.$get()
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return (await res.json()).plays
 }

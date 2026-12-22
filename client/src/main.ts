@@ -11,9 +11,10 @@ import {
   getRunStatus,
 } from '../../game/run'
 import { loadRun, saveRun } from './storage'
-import { fetchOpponentBoard } from './api'
+import { fetchHistory, fetchOpponentBoard } from './api'
 import { playBattle } from './ui/battle-view'
 import { h, openDialog } from './ui/dom'
+import { showHistory } from './ui/history'
 import { showPrep } from './ui/prep'
 import { createReport } from './ui/report'
 
@@ -109,5 +110,9 @@ function showHelp() {
   return openDialog('遊び方', [h('ul', {}, ...items.map((text) => h('li', {}, text)))], ['はじめる'])
 }
 
-startPrep()
-if (!savedRun) showHelp()
+if (new URLSearchParams(location.search).has('history')) {
+  showHistory(root, savedRun?.id, fetchHistory)
+} else {
+  startPrep()
+  if (!savedRun) showHelp()
+}
