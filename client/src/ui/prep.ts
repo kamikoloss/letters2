@@ -33,6 +33,8 @@ type Selection = { type: 'shop'; index: number } | { type: 'piece'; uid: number 
 export function showPrep(
   root: HTMLElement,
   run: Run,
+  /** 直前の戦闘から分かった, 次に試すこと */
+  hints: readonly string[],
   { onBattle, onHelp, onRestart }: PrepHandlers,
 ): () => void {
   let selected: Selection = null
@@ -162,11 +164,18 @@ export function showPrep(
       return h(
         'div',
         { class: 'info' },
-        h(
-          'p',
-          { class: 'hint' },
-          '名辞を盤面へドラッグ。番号の順に、1 文字 1 フレームで実行されます。同じ文字を重ねると、その分だけ早くつながります。',
-        ),
+        hints.length > 0
+          ? h(
+              'div',
+              { class: 'hint' },
+              h('strong', {}, '次に試すこと'),
+              h('ul', {}, ...hints.map((text) => h('li', {}, text))),
+            )
+          : h(
+              'p',
+              { class: 'hint' },
+              '名辞を盤面へドラッグ。番号の順に、1 文字 1 フレームで実行されます。同じ文字を重ねると、その分だけ早くつながります。',
+            ),
       )
     }
     const shopIndex = selected.type === 'shop' ? selected.index : -1

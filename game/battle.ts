@@ -50,6 +50,11 @@ export interface Wave {
   prevX: number
   dir: 1 | -1
   damage: number
+  /** 出した名辞の, プログラムでの番号 */
+  step: number
+  isWeak: boolean
+  /** 無敵の相手を通り抜けた */
+  isNullified: boolean
 }
 
 /** 当たり判定の 1 マス分. y は 0 が地上, 1 が空中 */
@@ -61,20 +66,34 @@ export interface Box {
   y: 0 | 1
 }
 
+/** 攻撃が外れた理由. waveLeft は, 自分の波動が残っていて次を出せなかったとき */
+export type MissReason = 'range' | 'air' | 'invincible' | 'waveLeft'
+
+/** step は攻撃した側の名辞の, プログラムでの番号 */
 export type BattleEvent =
-  | { type: 'hit'; side: Side; amount: number }
-  | { type: 'guard' | 'guardBreak' | 'attack' | 'clash'; side: Side }
+  // side は攻撃を受けた側
+  | { type: 'hit'; side: Side; step: number; amount: number; isWeak: boolean }
+  | { type: 'guard' | 'guardBreak'; side: Side; step: number }
+  // side は攻撃した側
+  | { type: 'attack'; side: Side; step: number }
+  | { type: 'miss'; side: Side; step: number; reason: MissReason }
+  /** 攻撃が, 発生する前に中断された */
+  | { type: 'interrupt'; side: Side; step: number }
+  | { type: 'clash'; side: Side; steps: [number, number] }
   | { type: 'condition'; side: Side; ok: boolean }
 
-type MoveAction = Extract<Action, { type: 'move' | 'jump' }>
-type MeleeAction = Extract<Action, { type: 'melee' }>
-type WaveAction = Extract<Action, { type: 'wave' }>
+/** 実行中の動作. どの名辞によるものかを添える */
+type ActiveAction = Action & { step: number; isWeak: boolean }
+type MoveAction = Extract<ActiveAction, { type: 'move' | 'jump' }>
+type MeleeAction = Extract<ActiveAction, { type: 'melee' }>
 
 interface Hit {
   target: Side
   damage: number
   dir: 1 | -1
   isMelee: boolean
+  step: number
+  isWeak: boolean
 }
 
 const SIDES = [0, 1] as const
@@ -168,13 +187,13 @@ export class Battle {
   }
 
   /** プログラムを 1 フレーム分進めて, 起きる動作を返す */
-  private advance(side: Side, checks: Record<Condition, boolean>, events: BattleEvent[]): Action[] {
+  private advance(side: Side, checks: Record<Condition, boolean>, events: BattleEvent[]): ActiveAction[] {
     const fighter = this.fighters[side]
     const { program, cursor } = fighter
     fighter.executed = []
     if (fighter.stun > 0 || program.length === 0) return []
 
-    const actions: Action[] = []
+    const actions: ActiveAction[] = []
     // 0 フレームの文字は, 次の文字と同じフレームにまとめて実行する.
     // 全文字が 0 フレームの区間を回り続けないよう, 1 周で打ち切る
     for (let count = 0; count < program.length * 8; count++) {
@@ -191,18 +210,20 @@ export class Battle {
         events.push({ type: 'condition', side, ok })
       } else if (action?.type === 'wave' && this.waves.some((wave) => wave.side === side)) {
         // 自分の波動が残っている間は, 次の波動を出せない
+        events.push({ type: 'miss', side, step, reason: 'waveLeft' })
       } else if (action?.type === 'wave' || action?.type === 'melee') {
-        actions.push(fighter.lastAttack === word.id ? weaken(action) : action)
+        const isWeak = fighter.lastAttack === word.id
+        actions.push({ ...(isWeak ? weaken(action) : action), step, isWeak })
         fighter.lastAttack = word.id
       } else if (action) {
-        actions.push(action)
+        actions.push({ ...action, step, isWeak: false })
       }
       if (frames[letter] === 1) break
     }
     return actions
   }
 
-  private move(actions: Action[][]): void {
+  private move(actions: ActiveAction[][]): void {
     const moves = actions.map((list) =>
       list.filter((action): action is MoveAction => action.type === 'move' || action.type === 'jump'),
     )
@@ -229,7 +250,7 @@ export class Battle {
     b.facing = a.x < b.x ? -1 : 1
   }
 
-  private updateWaves(actions: Action[][], events: BattleEvent[]): void {
+  private updateWaves(actions: ActiveAction[][], events: BattleEvent[]): void {
     for (const wave of this.waves) {
       wave.prevX = wave.x
       wave.x += wave.dir
@@ -246,9 +267,12 @@ export class Battle {
           prevX: start,
           dir: facing,
           damage: action.damage,
+          step: action.step,
+          isWeak: action.isWeak,
+          isNullified: false,
         })
         this.fighters[side].air = 0
-        events.push({ type: 'attack', side })
+        events.push({ type: 'attack', side, step: action.step })
       }
     }
     // 向かい合う波動は相殺する
@@ -262,9 +286,16 @@ export class Battle {
       )
       if (!b) continue
       clashed.add(a).add(b)
-      events.push({ type: 'clash', side: 0 })
+      events.push({ type: 'clash', side: 0, steps: [a.step, b.step] })
     }
-    this.waves = this.waves.filter((wave) => !clashed.has(wave) && isInField(wave.x))
+    this.waves = this.waves.filter((wave) => {
+      if (clashed.has(wave)) return false
+      if (isInField(wave.x)) return true
+      // 地上の相手は通り抜けられないので, 無敵でなければ跳んでかわされている
+      const reason = wave.isNullified ? 'invincible' : 'air'
+      events.push({ type: 'miss', side: wave.side, step: wave.step, reason })
+      return false
+    })
   }
 
   private addBox(box: Box): void {
@@ -282,14 +313,15 @@ export class Battle {
     }
   }
 
-  private getMeleeHits(actions: Action[][], events: BattleEvent[]): Hit[] {
+  private getMeleeHits(actions: ActiveAction[][], events: BattleEvent[]): Hit[] {
     const hits: Hit[] = []
     for (const side of SIDES) {
       const self = this.fighters[side]
       const target = other(side)
       const enemy = this.fighters[target]
       for (const action of actions[side].filter((a): a is MeleeAction => a.type === 'melee')) {
-        events.push({ type: 'attack', side })
+        const { step, isWeak } = action
+        events.push({ type: 'attack', side, step })
         for (let i = 1; i <= action.range; i++) {
           const x = self.x + self.facing * i
           this.addBox({ kind: 'hit', side, x, y: 0 })
@@ -297,8 +329,12 @@ export class Battle {
         }
         const isLow = self.air === 0 && enemy.air > 0
         const damage = isLow ? action.airDamage : action.damage
-        if (Math.abs(enemy.x - self.x) > action.range || damage === 0) continue
-        hits.push({ target, damage, dir: self.facing, isMelee: true })
+        const isFar = Math.abs(enemy.x - self.x) > action.range
+        if (isFar || damage === 0) {
+          events.push({ type: 'miss', side, step, reason: isFar ? 'range' : 'air' })
+          continue
+        }
+        hits.push({ target, damage, dir: self.facing, isMelee: true, step, isWeak })
       }
     }
     return hits
@@ -312,8 +348,13 @@ export class Battle {
       const isPassing = enemy.x === wave.prevX && prevX[target] === wave.x
       // すれ違うときは, 相手のいるマスで当たったことにする
       this.addBox({ kind: 'hit', side: wave.side, x: isPassing ? enemy.x : wave.x, y: 0 })
-      if (enemy.air > 0 || enemy.invincible > 0 || (enemy.x !== wave.x && !isPassing)) return true
-      hits.push({ target, damage: wave.damage, dir: wave.dir, isMelee: false })
+      if (enemy.air > 0 || (enemy.x !== wave.x && !isPassing)) return true
+      if (enemy.invincible > 0) {
+        wave.isNullified = true
+        return true
+      }
+      const { damage, dir, step, isWeak } = wave
+      hits.push({ target, damage, dir, isMelee: false, step, isWeak })
       return false
     })
     return hits
@@ -322,13 +363,16 @@ export class Battle {
   private applyHits(hits: Hit[], events: BattleEvent[]): void {
     const knockbacks: Hit[] = []
     for (const hit of hits) {
-      const { target: side, damage, dir } = hit
+      const { target: side, damage, dir, step, isWeak } = hit
       const fighter = this.fighters[side]
-      if (fighter.invincible > 0) continue
+      if (fighter.invincible > 0) {
+        events.push({ type: 'miss', side: other(side), step, reason: 'invincible' })
+        continue
+      }
       if (fighter.isGuarding && fighter.guard > 0 && fighter.facing !== dir) {
         fighter.guard--
         if (fighter.guard === 0) fighter.guardRecovery = GUARD_RECOVERY
-        events.push({ type: fighter.guard === 0 ? 'guardBreak' : 'guard', side })
+        events.push({ type: fighter.guard === 0 ? 'guardBreak' : 'guard', side, step })
         continue
       }
       fighter.hp = Math.max(0, fighter.hp - damage)
@@ -337,9 +381,15 @@ export class Battle {
       fighter.air = 0
       fighter.isGuarding = false
       // 実行中の名辞は中断して, 次の名辞に進む
-      if (fighter.cursor.letter > 0) nextStep(fighter)
+      const { cursor, program } = fighter
+      if (cursor.letter > 0) {
+        const { word } = program[cursor.step]
+        const isPending = word.actions.slice(cursor.letter).some((action) => action !== null)
+        if (word.kind === 'attack' && isPending) events.push({ type: 'interrupt', side, step: cursor.step })
+        nextStep(fighter)
+      }
       knockbacks.push(hit)
-      events.push({ type: 'hit', side, amount: damage })
+      events.push({ type: 'hit', side, step, amount: damage, isWeak })
     }
 
     for (const { target, dir, isMelee } of knockbacks) {
@@ -370,7 +420,7 @@ export class Battle {
   }
 }
 
-function weaken<T extends MeleeAction | WaveAction>(action: T): T {
+function weaken<T extends Extract<Action, { type: 'melee' | 'wave' }>>(action: T): T {
   const weakened = { ...action, damage: Math.round(action.damage * REPEAT_RATE) }
   if (weakened.type === 'melee') weakened.airDamage = Math.round(weakened.airDamage * REPEAT_RATE)
   return weakened

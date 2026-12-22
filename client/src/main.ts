@@ -1,4 +1,5 @@
-import { Battle, MAX_GUARD, TIME_LIMIT } from '../../game/battle'
+import { analyzeBattle, getHints } from '../../game/analysis'
+import { MAX_GUARD, TIME_LIMIT } from '../../game/battle'
 import { createBot } from '../../game/opponent'
 import { pick } from '../../game/rng'
 import {
@@ -14,6 +15,7 @@ import { fetchOpponentBoard } from './api'
 import { playBattle } from './ui/battle-view'
 import { h, openDialog } from './ui/dom'
 import { showPrep } from './ui/prep'
+import { createReport } from './ui/report'
 
 const root = document.getElementById('app')!
 const ENEMY_IMAGES = ['images/shark_b.webp', 'images/shark_c.webp']
@@ -22,14 +24,21 @@ const RESULT_TITLE = { win: '勝ち！', lose: '負け…', draw: '引き分け'
 const savedRun = loadRun()
 let run = savedRun ?? createRun(Math.random)
 let closePrep: (() => void) | null = null
+/** 直前の戦闘から分かった, 次に試すこと */
+let hints: string[] = []
 
 function startPrep() {
   closePrep?.()
-  closePrep = showPrep(root, run, { onBattle: startBattle, onHelp: showHelp, onRestart: confirmRestart })
+  closePrep = showPrep(root, run, hints, {
+    onBattle: startBattle,
+    onHelp: showHelp,
+    onRestart: confirmRestart,
+  })
 }
 
 function restart() {
   run = createRun(Math.random)
+  hints = []
   saveRun(run)
   startPrep()
 }
@@ -44,9 +53,10 @@ async function startBattle() {
   const opponent = onlineBoard ? { name: 'だれかのサメ', board: onlineBoard } : createBot(round, Math.random)
 
   // 途中で再読み込みして負けをなかったことにできないよう, 再生前に結果を確定させる
-  const battle = new Battle(board, opponent.board)
-  const result = battle.finish()
-  const reason = battle.fighters.some(({ hp }) => hp === 0) ? 'KO' : '時間切れの判定'
+  const analysis = analyzeBattle(board, opponent.board)
+  const { result, isKo } = analysis
+  const reason = isKo ? 'KO' : '時間切れの判定'
+  hints = getHints(analysis)
   applyResult(run, result, Math.random)
   const status = getRunStatus(run)
   saveRun(status === 'playing' ? run : null)
@@ -57,14 +67,21 @@ async function startBattle() {
   if (status === 'playing') {
     await openDialog(
       RESULT_TITLE[result],
-      [h('p', {}, `${reason}。${score}。${COINS_PER_ROUND} コインを受け取りました。`)],
+      [
+        h('p', {}, `${reason}。${score}。${COINS_PER_ROUND} コインを受け取りました。`),
+        ...createReport(analysis),
+      ],
       ['次へ'],
     )
     startPrep()
     return
   }
   const title = status === 'clear' ? '海の覇者！' : 'ゲームオーバー'
-  await openDialog(title, [h('p', {}, `${reason}。ラウンド ${round} で終了。${score}。`)], ['もう一度'])
+  await openDialog(
+    title,
+    [h('p', {}, `${reason}。ラウンド ${round} で終了。${score}。`), ...createReport(analysis)],
+    ['もう一度'],
+  )
   restart()
 }
 

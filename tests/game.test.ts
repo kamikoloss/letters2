@@ -151,11 +151,21 @@ describe('戦闘', () => {
     run(battle, 1)
     const { fighters } = battle
     const attack = () =>
-      battle.waves.push({ id: -1, side: 1, x: fighters[0].x + 1, prevX: 0, dir: -1, damage: 10 })
+      battle.waves.push({
+        id: -1,
+        side: 1,
+        x: fighters[0].x + 1,
+        prevX: 0,
+        dir: -1,
+        damage: 10,
+        step: 0,
+        isWeak: false,
+        isNullified: false,
+      })
     attack()
-    expect(run(battle, 1)).toContainEqual({ type: 'guard', side: 0 })
+    expect(run(battle, 1)).toContainEqual({ type: 'guard', side: 0, step: 0 })
     attack()
-    expect(run(battle, 1)).toContainEqual({ type: 'guardBreak', side: 0 })
+    expect(run(battle, 1)).toContainEqual({ type: 'guardBreak', side: 0, step: 0 })
     attack()
     run(battle, 1)
     expect(lost(battle, 0)).toBe(10)

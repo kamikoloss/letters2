@@ -208,6 +208,7 @@ export function playBattle(
     }
 
     const animate = (event: BattleEvent) => {
+      if (event.type === 'miss' || event.type === 'interrupt') return
       const { shark, current } = sides[event.side]
       if (event.type === 'condition') {
         current.classList.toggle('ng', !event.ok)
