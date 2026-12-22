@@ -25,8 +25,10 @@ npm install
 npm run dev     # フロントと API をまとめて起動する (KV もローカルで動く)
 npm test
 npm run build   # 型チェックとビルド
-npm run deploy  # Cloudflare Workers へデプロイ (先に npx cf auth login)
+npm run deploy  # 手元からデプロイ (先に npx cf auth login)。普段は使わない
 ```
+
+`main` に push すると、Cloudflare Workers Builds が https://letters2.gloxi.workers.dev に自動でデプロイする。
 
 ## 構成
 
