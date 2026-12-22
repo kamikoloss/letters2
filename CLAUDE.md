@@ -1,0 +1,19 @@
+# letters2
+
+Backpack Battles や Super Auto Pets のような非同期対戦ゲームのプロトタイプ。遊び方、コマンド、構成は README.md を参照。
+
+## 方針
+
+- うまくいったらフロントは Godot に置き換える予定。ルールは `game/` に置き、`client/` に書かない
+- `game/` は DOM, 通信, 保存に依存させない。乱数は引数の `Rng` で受け取る
+- 戦闘 (`game/battle.ts`) は乱数を使わず、左右を入れ替えても公平になるようにする
+- API の型は `AppType` を `hono/client` の `hc` に渡して共有する
+- サーバーはクライアントの盤面を信用せず、必ず検証する
+- Cloudflare の操作には wrangler ではなく `cf` を使う
+
+## 書き方
+
+- 回答、コメント、コミットメッセージ、PR は日本語で書く
+- AI が作ったコミットと PR のタイトルは、頭に 🤖 を付ける
+- 末尾のセミコロンは使わない。整形は `npm run format`
+- コミット前に `npm run build` と `npm test` を通す

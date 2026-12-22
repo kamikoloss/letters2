@@ -1,0 +1,291 @@
+import { CROSS_BONUS, checkPlacement, getCells, type Piece } from '../../../game/board'
+import {
+  BENCH_SIZE,
+  MAX_LIVES,
+  REROLL_COST,
+  WINS_TO_CLEAR,
+  buy,
+  canBuy,
+  findPiece,
+  getSellPrice,
+  move,
+  reroll,
+  sell,
+  type Destination,
+  type Run,
+} from '../../../game/run'
+import { saveRun } from '../storage'
+import { getWord } from '../../../game/words'
+import { h } from './dom'
+import { isDragging, makeDraggable, type Drop } from './drag'
+import { countCrosses, createBoardEl, createPieceEl, describeWord } from './piece'
+
+interface PrepHandlers {
+  onBattle: () => void
+  onHelp: () => void
+  onRestart: () => void
+}
+
+type Selection = { type: 'shop'; index: number } | { type: 'piece'; uid: number } | null
+
+/** 準備画面 (買い物と配置) を表示し, 後片付け用の関数を返す */
+export function showPrep(
+  root: HTMLElement,
+  run: Run,
+  { onBattle, onHelp, onRestart }: PrepHandlers,
+): () => void {
+  let selected: Selection = null
+  let message = ''
+  let boardEl: HTMLElement
+
+  /** 操作の結果を保存して描き直す */
+  const commit = (ok: boolean, failMessage = '') => {
+    message = ok ? '' : failMessage
+    if (ok) saveRun(run)
+    render()
+  }
+
+  const isSelected = (uid: number) => selected?.type === 'piece' && selected.uid === uid
+
+  const getPlaced = (uid: number) => run.board.find((p) => p.uid === uid)
+
+  const toDestination = (drop: Drop): Destination | null => {
+    if (drop.type === 'board') return drop
+    return drop.zone === 'bench' ? 'bench' : null
+  }
+
+  const rotateSelected = () => {
+    if (selected?.type !== 'piece') return
+    const { uid } = selected
+    const piece = getPlaced(uid)
+    if (!piece) {
+      const benched = findPiece(run, uid)
+      if (!benched) return
+      benched.rot = (benched.rot + 1) % 4
+      return commit(true)
+    }
+    // 1 文字目の位置を保って回し, だめなら周囲にずらして置ける向きを探す
+    const [ax, ay] = getCells(piece)[0]
+    for (let i = 1; i < 4; i++) {
+      const rot = (piece.rot + i) % 4
+      const [bx, by] = getCells({ ...piece, rot })[0]
+      for (const [dx, dy] of [
+        [0, 0],
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const to = { x: piece.x + ax - bx + dx, y: piece.y + ay - by + dy, rot }
+        if (checkPlacement(run.board, { ...piece, ...to }).ok) return commit(move(run, piece.uid, to))
+      }
+    }
+    commit(false, 'ここでは回せません')
+  }
+
+  const buyToBench = (index: number) => {
+    const uid = run.nextUid
+    const ok = buy(run, index, 'bench')
+    if (ok) selected = { type: 'piece', uid }
+    commit(ok, '手持ちがいっぱいです')
+  }
+
+  const sellPiece = (uid: number) => {
+    selected = null
+    commit(sell(run, uid))
+  }
+
+  const dropFail = (drop: Drop) => (drop.type === 'board' ? 'そこには置けません' : '')
+
+  const shopCard = (wordId: string | null, index: number) => {
+    if (!wordId) return h('div', { class: 'card sold' }, '売切')
+    const isChosen = selected?.type === 'shop' && selected.index === index
+    const word = getWord(wordId)
+    const card = h(
+      'button',
+      {
+        type: 'button',
+        class: `card ${isChosen ? 'selected' : ''} ${canBuy(run, index) ? '' : 'poor'}`,
+        'aria-label': `${word.letters} ${word.price} コイン`,
+      },
+      h('span', { class: 'fit' }, createPieceEl({ wordId, rot: 0 })),
+      h('span', { class: 'price' }, String(word.price)),
+    )
+    makeDraggable(card, {
+      piece: { uid: -1, wordId, rot: 0 },
+      disabled: !canBuy(run, index),
+      getBoardEl: () => boardEl,
+      getBoard: () => run.board,
+      onTap: () => {
+        selected = { type: 'shop', index }
+        commit(false)
+      },
+      onDrop: (drop) => {
+        const uid = run.nextUid
+        const to = toDestination(drop)
+        const ok = to !== null && buy(run, index, to)
+        if (ok) selected = { type: 'piece', uid }
+        commit(ok, to === 'bench' ? '手持ちがいっぱいです' : dropFail(drop))
+      },
+    })
+    return card
+  }
+
+  const attachOwned = (el: HTMLElement, piece: Piece) => {
+    makeDraggable(el, {
+      piece,
+      getBoardEl: () => boardEl,
+      getBoard: () => run.board,
+      onStart: () => {
+        root.querySelector('.sell')!.textContent = `ここで売る (+${getSellPrice(piece.wordId)})`
+        document.body.classList.add('can-sell')
+      },
+      onTap: () => {
+        selected = { type: 'piece', uid: piece.uid }
+        commit(false)
+      },
+      onDrop: (drop) => {
+        document.body.classList.remove('can-sell')
+        if (drop.type === 'zone' && drop.zone === 'sell') return sellPiece(piece.uid)
+        selected = { type: 'piece', uid: piece.uid }
+        const to = toDestination(drop)
+        commit(to !== null && move(run, piece.uid, to), dropFail(drop))
+      },
+    })
+    return el
+  }
+
+  const infoPanel = () => {
+    if (selected?.type === 'shop' && !run.shop[selected.index]) selected = null
+    if (!selected) {
+      return h(
+        'div',
+        { class: 'info' },
+        h('p', { class: 'hint' }, '単語を盤面へドラッグ。同じ文字を重ねると、両方の効果が上がります。'),
+      )
+    }
+    const shopIndex = selected.type === 'shop' ? selected.index : -1
+    const piece = selected.type === 'piece' ? findPiece(run, selected.uid) : undefined
+    const wordId = piece?.wordId ?? run.shop[shopIndex]
+    if (!wordId) return h('div', { class: 'info' })
+    const placed = piece && getPlaced(piece.uid)
+    const crosses = placed ? countCrosses(run.board, placed) : 0
+    const word = getWord(wordId)
+    const button = (label: string, onclick: () => void, disabled = false) =>
+      h('button', { type: 'button', onclick, disabled }, label)
+    return h(
+      'div',
+      { class: 'info' },
+      h(
+        'p',
+        { class: 'name' },
+        h('strong', {}, word.letters),
+        ` ${word.meaning}`,
+        crosses > 0 && h('em', {}, `交差 ${crosses} (+${Math.round(CROSS_BONUS * crosses * 100)}%)`),
+      ),
+      h('p', {}, describeWord(wordId, crosses)),
+      h(
+        'div',
+        { class: 'buttons' },
+        ...(piece
+          ? [
+              button('回す', rotateSelected),
+              placed !== undefined &&
+                button('しまう', () => commit(move(run, piece.uid, 'bench'), '手持ちがいっぱいです')),
+              button(`売る (+${getSellPrice(wordId)})`, () => sellPiece(piece.uid)),
+            ]
+          : [button(`買う (${word.price})`, () => buyToBench(shopIndex), !canBuy(run, shopIndex))]),
+      ),
+    )
+  }
+
+  const render = () => {
+    boardEl = createBoardEl(run.board, (piece) => ({
+      class: isSelected(piece.uid) ? 'selected' : '',
+      role: 'button',
+      'aria-label': getWord(piece.wordId).letters,
+    }))
+    for (const piece of run.board)
+      attachOwned(boardEl.querySelector<HTMLElement>(`[data-uid="${piece.uid}"]`)!, piece)
+
+    const bench = Array.from({ length: BENCH_SIZE }, (_, i) => {
+      const piece = run.bench[i]
+      if (!piece) return h('div', { class: 'slot' })
+      const el = h(
+        'button',
+        {
+          type: 'button',
+          class: `slot ${isSelected(piece.uid) ? 'selected' : ''}`,
+          'aria-label': getWord(piece.wordId).letters,
+        },
+        h('span', { class: 'fit' }, createPieceEl(piece)),
+      )
+      return attachOwned(el, piece)
+    })
+
+    root.replaceChildren(
+      h(
+        'div',
+        { class: 'prep' },
+        h(
+          'header',
+          {},
+          h('h1', {}, 'LETTERS 2'),
+          h('button', { type: 'button', onclick: onHelp }, '遊び方'),
+          h('button', { type: 'button', onclick: onRestart }, '最初から'),
+        ),
+        h(
+          'dl',
+          { class: 'stats' },
+          h('div', {}, h('dt', {}, 'ラウンド'), h('dd', {}, String(run.round))),
+          h('div', {}, h('dt', {}, '勝利'), h('dd', {}, `${run.wins}/${WINS_TO_CLEAR}`)),
+          h('div', {}, h('dt', {}, 'ライフ'), h('dd', {}, `${run.lives}/${MAX_LIVES}`)),
+          h('div', { class: 'coins' }, h('dt', {}, 'コイン'), h('dd', {}, String(run.coins))),
+        ),
+        h('section', { class: 'main' }, boardEl, h('p', { class: 'message', role: 'status' }, message)),
+        h(
+          'section',
+          { class: 'side' },
+          infoPanel(),
+          h('h2', {}, '手持ち'),
+          h('div', { class: 'bench', 'data-zone': 'bench' }, ...bench),
+          h(
+            'div',
+            { class: 'shop-head' },
+            h('h2', {}, 'ショップ'),
+            h(
+              'button',
+              {
+                type: 'button',
+                disabled: run.coins < REROLL_COST,
+                onclick: () => {
+                  if (selected?.type === 'shop') selected = null
+                  commit(reroll(run, Math.random))
+                },
+              },
+              `入れ替え (${REROLL_COST})`,
+            ),
+          ),
+          h('div', { class: 'shop' }, ...run.shop.map(shopCard)),
+          h(
+            'div',
+            { class: 'actions' },
+            h(
+              'button',
+              { type: 'button', class: 'primary fight', disabled: run.board.length === 0, onclick: onBattle },
+              'たたかう',
+            ),
+            h('div', { class: 'sell', 'data-zone': 'sell' }),
+          ),
+        ),
+      ),
+    )
+  }
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey && !isDragging()) rotateSelected()
+  }
+  window.addEventListener('keydown', onKey)
+  render()
+  return () => window.removeEventListener('keydown', onKey)
+}

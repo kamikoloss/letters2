@@ -1,0 +1,679 @@
+:root {
+  color-scheme: light;
+  --ink: #22335a;
+  --deep: #35496f;
+  --panel: rgb(244 250 255 / 88%);
+  --line: rgb(53 73 111 / 28%);
+  --coral: #d94f45;
+  --gold: #ffcb3d;
+  --attack: #d5493f;
+  --guard: #2f6fc4;
+  --heal: #2a8a58;
+  --poison: #7f4bb8;
+  --charge: #14808b;
+  --slow: #56607c;
+}
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  color: var(--ink);
+  background: #a9c4e4 url('/images/bg.webp') center / cover fixed;
+  font:
+    15px/1.5 'Hiragino Maru Gothic ProN',
+    'BIZ UDPGothic',
+    'Yu Gothic',
+    Meiryo,
+    system-ui,
+    sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+p,
+dl,
+dd {
+  margin: 0;
+}
+
+h1 {
+  margin-right: auto;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+h2 {
+  font-size: 14px;
+}
+
+button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  color: var(--ink);
+  background: #fff;
+  box-shadow: 0 2px 0 var(--line);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  color: #fff;
+  background: var(--coral);
+}
+
+:focus-visible {
+  outline: 3px solid var(--deep);
+  outline-offset: 2px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 単語と盤面 ---------------------------------------------------------- */
+
+.board {
+  --cell: min(56px, (100vw - 32px) / 6, (100dvh - 200px) / 6);
+  position: relative;
+  flex: none;
+  width: calc(var(--cell) * 6);
+  height: calc(var(--cell) * 6);
+  border-radius: 14px;
+  background:
+    linear-gradient(var(--line) 1px, transparent 1px) 0 -1px / 100% var(--cell),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px) -1px 0 / var(--cell) 100%,
+    var(--panel);
+  box-shadow: 0 0 0 3px var(--deep);
+}
+
+.piece {
+  position: relative;
+  width: calc(var(--cell) * var(--w));
+  height: calc(var(--cell) * var(--h));
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.placed {
+  position: absolute;
+  left: calc(var(--cell) * var(--px));
+  top: calc(var(--cell) * var(--py));
+  /* 空きマスを通して下の単語に触れるように, 文字のマスだけ反応させる */
+  pointer-events: none;
+}
+
+.kind-attack {
+  --color: var(--attack);
+}
+.kind-guard {
+  --color: var(--guard);
+}
+.kind-heal {
+  --color: var(--heal);
+}
+.kind-poison {
+  --color: var(--poison);
+}
+.kind-charge {
+  --color: var(--charge);
+}
+.kind-slow {
+  --color: var(--slow);
+}
+
+.cell,
+.cross,
+.mark {
+  --gap: calc(var(--cell) * 0.07);
+  position: absolute;
+  left: calc(var(--cell) * var(--x) + var(--gap));
+  top: calc(var(--cell) * var(--y) + var(--gap));
+  display: grid;
+  place-items: center;
+  width: calc(var(--cell) - var(--gap) * 2);
+  height: calc(var(--cell) - var(--gap) * 2);
+  border-radius: 22%;
+  overflow: hidden;
+  font:
+    800 calc(var(--cell) * 0.52) / 1 ui-rounded,
+    'Arial Rounded MT Bold',
+    'Trebuchet MS',
+    sans-serif;
+}
+
+.cell {
+  color: #fff;
+  background: var(--color);
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+
+.cell b {
+  position: relative;
+  font-weight: inherit;
+}
+
+/* 1 文字目の目印 */
+.first::after {
+  content: '';
+  position: absolute;
+  left: 12%;
+  top: 12%;
+  width: 14%;
+  height: 14%;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.link {
+  position: absolute;
+  left: calc(var(--cell) * (var(--x) + 0.3));
+  top: calc(var(--cell) * (var(--y) + 0.3));
+  width: calc(var(--cell) * 0.4);
+  height: calc(var(--cell) * 0.4);
+  background: var(--color);
+}
+
+.cross {
+  color: var(--ink);
+  background: var(--gold);
+  pointer-events: none;
+}
+
+.piece.selected .cell {
+  box-shadow: inset 0 0 0 3px #fff;
+}
+
+.dragging {
+  opacity: 0.35;
+}
+
+.ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 10;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.ghost .cell {
+  pointer-events: none;
+}
+
+.marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.mark.ok {
+  background: rgb(42 138 88 / 55%);
+}
+.mark.blocked {
+  background: rgb(53 73 111 / 30%);
+}
+.mark.ng {
+  background: rgb(213 73 63 / 75%);
+}
+.mark.cross {
+  background: var(--gold);
+}
+
+.is-dragging,
+.is-dragging * {
+  cursor: grabbing !important;
+}
+
+/* 準備画面 ------------------------------------------------------------ */
+
+.prep {
+  display: grid;
+  grid-template-columns: auto minmax(0, 420px);
+  justify-content: center;
+  align-content: center;
+  gap: 14px 28px;
+  min-height: 100dvh;
+  padding: 16px;
+}
+
+.prep > header,
+.stats {
+  grid-column: 1 / -1;
+}
+
+.stats {
+  display: flex;
+  gap: 8px;
+}
+
+.stats div {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 8px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+dt {
+  font-size: 13px;
+}
+
+dd {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.stats .coins {
+  background: var(--gold);
+}
+
+.main {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+}
+
+.message {
+  min-height: 24px;
+  color: #a32219;
+  font-weight: 700;
+}
+
+.side {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.info {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-height: 124px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.info strong {
+  font-size: 18px;
+}
+
+.info em {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--gold);
+  font-size: 13px;
+  font-style: normal;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bench,
+.shop {
+  --cell: 15px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.shop {
+  --cell: 18px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.slot,
+.card {
+  display: grid;
+  place-items: center;
+  min-height: 60px;
+  padding: 0;
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: none;
+  touch-action: none;
+}
+
+.card {
+  align-content: space-between;
+  min-height: 92px;
+  padding: 6px 0 4px;
+}
+
+.fit {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 54px;
+}
+
+.price {
+  min-width: 28px;
+  border-radius: 9px;
+  background: var(--gold);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.poor {
+  opacity: 0.55;
+}
+
+.sold {
+  place-content: center;
+  color: var(--deep);
+  background: rgb(244 250 255 / 45%);
+  font-size: 13px;
+}
+
+.slot.selected,
+.card.selected {
+  outline: 3px solid var(--deep);
+}
+
+.shop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.actions {
+  position: relative;
+}
+
+.fight {
+  width: 100%;
+  min-height: 52px;
+  font-size: 18px;
+}
+
+.sell {
+  display: none;
+  position: absolute;
+  inset: 0;
+  place-items: center;
+  border: 3px dashed var(--ink);
+  border-radius: 12px;
+  background: var(--gold);
+  font-weight: 700;
+}
+
+.can-sell .sell {
+  display: grid;
+}
+
+/* 戦闘画面 ------------------------------------------------------------ */
+
+.battle {
+  display: grid;
+  align-content: center;
+  gap: 16px;
+  max-width: 860px;
+  min-height: 100dvh;
+  margin: auto;
+  padding: 16px;
+}
+
+.battle header {
+  flex-wrap: wrap;
+}
+
+.clock {
+  margin-right: 8px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.fighters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.fighter {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.fighter .board {
+  --cell: min(52px, (50vw - 28px) / 6, (100dvh - 330px) / 6);
+}
+
+.fighter .cell {
+  cursor: default;
+}
+
+/* 発動までの溜まり具合. 溜まるほど明るくなる */
+.fighter .cell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgb(20 30 60 / 50%);
+  transform: scaleY(calc(1 - var(--charge, 0)));
+  transform-origin: top;
+}
+
+.bar {
+  position: relative;
+  width: 100%;
+  height: 26px;
+  overflow: hidden;
+  border-radius: 13px;
+  background: var(--deep);
+}
+
+.hp {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--heal);
+}
+
+.hp-text {
+  position: relative;
+  display: block;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 26px;
+  text-align: center;
+}
+
+.status {
+  min-height: 23px;
+  font-weight: 700;
+}
+
+.stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 130px;
+}
+
+.shark {
+  max-width: min(100%, 220px);
+  max-height: 100%;
+  transition:
+    opacity 0.4s,
+    rotate 0.4s;
+}
+
+.enemy .shark {
+  transform: scaleX(-1);
+}
+
+.down .shark {
+  rotate: 170deg;
+  opacity: 0.5;
+}
+
+.popups {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.popup {
+  position: absolute;
+  top: 40%;
+  color: var(--attack);
+  font-size: 20px;
+  font-weight: 800;
+  white-space: nowrap;
+  -webkit-text-stroke: 4px #fff;
+  paint-order: stroke fill;
+  animation: rise 0.8s ease-out forwards;
+}
+
+.popup.heal {
+  color: var(--heal);
+}
+.popup.guard {
+  color: var(--guard);
+}
+.popup.poison {
+  color: var(--poison);
+}
+
+@keyframes rise {
+  to {
+    transform: translateY(-50px);
+    opacity: 0;
+  }
+}
+
+.loading {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+/* ダイアログ ---------------------------------------------------------- */
+
+dialog {
+  width: min(440px, 100vw - 32px);
+  padding: 20px;
+  border: 0;
+  border-radius: 20px;
+  color: var(--ink);
+  background: #f4faff;
+}
+
+dialog::backdrop {
+  background: rgb(30 45 80 / 45%);
+}
+
+dialog h2 {
+  margin-bottom: 8px;
+  font-size: 22px;
+}
+
+dialog ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+dialog .buttons {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+@media (max-width: 760px) {
+  .prep {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .prep .board {
+    --cell: min(48px, (100vw - 32px) / 6, (100dvh - 572px) / 6);
+  }
+
+  .prep .main {
+    padding-top: 3px;
+  }
+
+  .stats {
+    gap: 6px;
+  }
+
+  .stats div {
+    padding: 4px 8px;
+  }
+
+  dt {
+    font-size: 12px;
+  }
+
+  dd {
+    font-size: 16px;
+  }
+
+  .side {
+    gap: 6px;
+  }
+
+  .info {
+    min-height: 110px;
+    padding: 8px 12px;
+  }
+
+  .fighters {
+    gap: 12px;
+  }
+
+  .stage {
+    height: 90px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shark {
+    transition: none;
+  }
+
+  .popup {
+    animation: hold 0.8s steps(1) forwards;
+  }
+
+  @keyframes hold {
+    to {
+      opacity: 0;
+    }
+  }
+}
