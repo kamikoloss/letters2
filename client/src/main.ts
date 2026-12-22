@@ -1,5 +1,5 @@
 import { Battle, MAX_GUARD, TIME_LIMIT } from '../../game/battle'
-import { pickLocalOpponent } from '../../game/opponent'
+import { createBot } from '../../game/opponent'
 import { pick } from '../../game/rng'
 import {
   COINS_PER_ROUND,
@@ -9,7 +9,7 @@ import {
   createRun,
   getRunStatus,
 } from '../../game/run'
-import { loadGhosts, loadRun, saveGhost, saveRun } from './storage'
+import { loadRun, saveRun } from './storage'
 import { fetchOpponentBoard } from './api'
 import { playBattle } from './ui/battle-view'
 import { h, openDialog } from './ui/dom'
@@ -41,9 +41,7 @@ async function startBattle() {
   const { round } = run
   const board = structuredClone(run.board)
   const onlineBoard = await fetchOpponentBoard(run.id, round, board)
-  const opponent = onlineBoard
-    ? { name: 'だれかのサメ', board: onlineBoard }
-    : pickLocalOpponent(round, run.id, loadGhosts(), Math.random)
+  const opponent = onlineBoard ? { name: 'だれかのサメ', board: onlineBoard } : createBot(round, Math.random)
 
   // 途中で再読み込みして負けをなかったことにできないよう, 再生前に結果を確定させる
   const battle = new Battle(board, opponent.board)
@@ -51,7 +49,6 @@ async function startBattle() {
   const reason = battle.fighters.some(({ hp }) => hp === 0) ? 'KO' : '時間切れの判定'
   applyResult(run, result, Math.random)
   const status = getRunStatus(run)
-  saveGhost({ runId: run.id, round, board })
   saveRun(status === 'playing' ? run : null)
 
   await playBattle(root, { round, board, opponent, enemyImage: pick(ENEMY_IMAGES, Math.random) })

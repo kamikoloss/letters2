@@ -3,13 +3,6 @@ import { BOARD_SIZE, checkPlacement, getCells, getSize, type PlacedPiece } from 
 import { pick, type Rng } from './rng'
 import { COINS_PER_ROUND, REROLL_COST, buy, createRun, reroll, rollShop } from './run'
 
-/** 対戦相手として使う盤面の記録 (非同期対戦の「ゴースト」) */
-export interface Ghost {
-  runId: string
-  round: number
-  board: PlacedPiece[]
-}
-
 export interface Opponent {
   name: string
   board: PlacedPiece[]
@@ -83,16 +76,7 @@ export function createStrongBotBoard(round: number, rng: Rng): PlacedPiece[] {
 
 const BOT_NAMES = ['はぐれザメ', 'ねむりザメ', 'まよいザメ', 'ものしりザメ', 'くいしんぼザメ']
 
-/** サーバーに相手がいないときに, 同じラウンドの過去の自分かボットを選ぶ */
-export function pickLocalOpponent(
-  round: number,
-  runId: string,
-  ghosts: readonly Ghost[],
-  rng: Rng,
-): Opponent {
-  const candidates = ghosts.filter((ghost) => ghost.round === round && ghost.runId !== runId)
-  if (candidates.length > 0 && rng() < 0.5) {
-    return { name: '過去のあなた', board: pick(candidates, rng).board }
-  }
+/** 他の人の盤面が見つからないときの対戦相手 */
+export function createBot(round: number, rng: Rng): Opponent {
   return { name: pick(BOT_NAMES, rng), board: createStrongBotBoard(round, rng) }
 }

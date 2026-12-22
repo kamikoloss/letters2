@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Battle, FIELD_WIDTH, TIME_LIMIT, type Side } from '../game/battle'
 import { checkPlacement, getCells, isValidBoard, type PlacedPiece } from '../game/board'
-import { createBotBoard, createStrongBotBoard, pickLocalOpponent } from '../game/opponent'
+import { createBotBoard, createStrongBotBoard } from '../game/opponent'
 import { buildProgram, countFrames, getMaxHp } from '../game/program'
 import { createRng } from '../game/rng'
 import { applyResult, buy, createRun, getRunStatus, move, reroll, sell } from '../game/run'
@@ -253,11 +253,5 @@ describe('対戦相手', () => {
       expect(board.length).toBeGreaterThan(0)
       expect(isValidBoard(board)).toBe(true)
     }
-  })
-  it('進行中のプレイ自身のゴーストとは戦わない', () => {
-    const rng = createRng(4)
-    const ghost = { runId: 'me', round: 1, board: [put(1, 'hop', 0, 0)] }
-    for (let i = 0; i < 20; i++)
-      expect(pickLocalOpponent(1, 'me', [ghost], rng).name).not.toBe('過去のあなた')
   })
 })

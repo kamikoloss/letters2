@@ -10,7 +10,7 @@ const client = hc<AppType>('/')
 /**
  * サーバーから対戦相手の盤面をもらう
  *
- * 相手がいないときや通信できないときは null を返す (呼び出し側でボットなどに切り替える)
+ * 相手がいないときや通信できないときは null を返す (呼び出し側でボットに切り替える)
  */
 export async function fetchOpponentBoard(
   runId: string,
