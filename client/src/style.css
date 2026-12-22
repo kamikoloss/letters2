@@ -1014,3 +1014,222 @@ dialog .buttons {
     }
   }
 }
+
+/* キーボード付きスマホのように, 小さくて正方形に近い画面 */
+@media (max-width: 559px) and (min-aspect-ratio: 4/5) {
+  .prep {
+    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-rows: repeat(4, auto) 1fr;
+    gap: 5px 10px;
+    padding: 6px 10px;
+  }
+
+  .prep .stats div {
+    padding: 0 6px;
+  }
+
+  .stats dd {
+    font-size: 14px;
+  }
+
+  .prep .main {
+    grid-row: 2 / span 4;
+    grid-column: 1;
+  }
+
+  .prep .board {
+    --cell: clamp(26px, (100dvh - 150px) / 6, min(52px, (100vw - 190px) / 6));
+  }
+
+  .message {
+    min-height: 20px;
+    font-size: 12px;
+  }
+
+  /* 中身を .prep の格子に直接並べて, 説明だけ盤面の下に広げる */
+  .side {
+    display: contents;
+  }
+
+  .bench,
+  .shop {
+    --cell: 7px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    grid-row: 2;
+    grid-column: 2;
+  }
+
+  .slot {
+    min-height: 28px;
+    border-radius: 8px;
+  }
+
+  .shop {
+    --cell: 10px;
+    grid-row: 3;
+  }
+
+  .card {
+    height: 52px;
+    min-height: 0;
+    padding: 2px 0;
+    border-radius: 8px;
+  }
+
+  .card .fit {
+    min-height: 30px;
+  }
+
+  .price {
+    font-size: 12px;
+    line-height: 1.3;
+  }
+
+  /* 入れ替えは, ショップの 6 枠目の空きに置く */
+  .shop-head {
+    grid-row: 3;
+    grid-column: 2;
+    place-self: end;
+    width: calc((100% - 8px) / 3);
+    height: 52px;
+  }
+
+  .shop-head h2 {
+    display: none;
+  }
+
+  .shop-head button {
+    width: 100%;
+    height: 100%;
+    padding: 0 2px;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1.3;
+  }
+
+  .actions {
+    grid-row: 4;
+    grid-column: 2;
+  }
+
+  .fight {
+    min-height: 36px;
+    font-size: 16px;
+  }
+
+  .info {
+    grid-row: 6;
+    grid-column: 1 / -1;
+    gap: 3px;
+    min-height: 0;
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+
+  .info > .buttons {
+    grid-row: 2;
+  }
+
+  .info > :not(.name, .meter, .buttons) {
+    grid-row: 3;
+  }
+
+  .info button {
+    min-height: 32px;
+  }
+
+  .prep > header {
+    grid-row: 7;
+  }
+
+  .battle {
+    grid-template-rows: auto auto minmax(64px, 1fr) auto;
+    align-content: stretch;
+    gap: 5px;
+    height: 100dvh;
+    min-height: 270px;
+    padding: 5px 10px;
+  }
+
+  .battle h1 {
+    font-size: 16px;
+  }
+
+  .battle button {
+    min-height: 30px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .bar {
+    height: 18px;
+  }
+
+  .hp-text {
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .field {
+    height: auto;
+    border-bottom-width: 5px;
+  }
+
+  /* 操作ボタンを両者の盤面の間に縦に並べる */
+  .battle > .controls,
+  .battle > .pair:last-child {
+    grid-row: 4;
+    grid-column: 1;
+  }
+
+  .battle > .controls {
+    z-index: 1;
+    flex-direction: column;
+    align-items: stretch;
+    align-self: end;
+    justify-self: center;
+    gap: 4px;
+    width: 78px;
+  }
+
+  .battle > .controls button {
+    min-height: min(30px, 8.4dvh, 7.2vw);
+  }
+
+  .battle > .pair:last-child {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .brain {
+    --cell: clamp(18px, (100dvh - 200px) / 6, min(40px, (100vw - 116px) / 12));
+    flex: none;
+    grid-template-columns: 100%;
+    justify-items: start;
+    gap: 3px;
+    width: calc(var(--cell) * 6);
+  }
+
+  .brain:last-child {
+    justify-items: end;
+  }
+
+  .brain .board {
+    --cell: inherit;
+  }
+
+  /* 条件の結果は長いので, 盤面の幅を超えて画面の半分まで使う */
+  .current {
+    width: calc(50vw - 14px);
+    min-height: 18px;
+    font-size: min(12px, 2.6vw);
+    line-height: 18px;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .brain:last-child .current {
+    text-align: right;
+  }
+}
