@@ -1,6 +1,6 @@
 # letters2
 
-Backpack Battles や Super Auto Pets のような非同期対戦ゲームのプロトタイプ。遊び方、コマンド、構成は README.md を参照。
+Backpack Battles や Super Auto Pets のような非同期対戦ゲームのプロトタイプ。コマンドと構成は README.md、今の仕様は SPEC.md を参照。
 
 ## 方針
 
@@ -8,6 +8,7 @@ Backpack Battles や Super Auto Pets のような非同期対戦ゲームのプ�
 - `game/` は DOM, 通信, 保存に依存させない。乱数は引数の `Rng` で受け取る
 - 戦闘 (`game/battle.ts`) は乱数を使わず、左右を入れ替えても公平になるようにする
 - 装備の数値で殴り合う Backpack Battles 型ではなく、位置とフレームで読み合う格ゲー型にする
+- 仕様や数値を変えたら、同じコミットで SPEC.md も直す
 - 負けた理由が画面を見て分かることを優先する
 - API の型は `AppType` を `hono/client` の `hc` に渡して共有する
 - サーバーはクライアントの盤面を信用せず、必ず検証する
