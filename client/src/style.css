@@ -558,6 +558,66 @@ dd {
   background: rgb(244 250 255 / 35%);
 }
 
+/* デバッグ表示. 上半分が空中, 下半分が地上 */
+.grid,
+.boxes {
+  display: none;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.debug .grid {
+  display: flex;
+}
+
+.debug .boxes {
+  display: block;
+}
+
+.grid i {
+  flex: 1;
+  border-left: 1px dashed rgb(34 51 90 / 35%);
+}
+
+.grid i:first-child {
+  border-left: 0;
+}
+
+.grid::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 1px dashed rgb(34 51 90 / 35%);
+}
+
+.boxes {
+  z-index: 1;
+}
+
+.boxes span {
+  position: absolute;
+  left: calc(var(--unit) * var(--x));
+  bottom: calc(var(--y) * 50%);
+  width: var(--unit);
+  height: 50%;
+}
+
+.hurt {
+  border: 2px solid #0b9a3c;
+  background: rgb(20 200 80 / 25%);
+}
+
+.hit {
+  border: 2px solid #d81e1e;
+  background: rgb(255 40 40 / 35%);
+}
+
+.toggle[aria-pressed='true'] {
+  color: #fff;
+  background: var(--deep);
+}
+
 .shark,
 .wave,
 .popup {

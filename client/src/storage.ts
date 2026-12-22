@@ -4,6 +4,7 @@ import type { Run } from '../../game/run'
 import { hasWord } from '../../game/words'
 
 // データ構造を変えたときは末尾の番号を上げる (古い保存データは読まれなくなる)
+const DEBUG_KEY = 'letters2:debug:1'
 const RUN_KEY = 'letters2:run:2'
 
 // プライベートモードなどで localStorage が使えなくても遊べるようにする
@@ -37,4 +38,13 @@ export function loadRun(): Run | null {
 
 export function saveRun(run: Run | null): void {
   write(RUN_KEY, run)
+}
+
+/** 戦闘画面のデバッグ表示の設定 */
+export function loadDebug(): boolean {
+  return read<boolean>(DEBUG_KEY) === true
+}
+
+export function saveDebug(isDebug: boolean): void {
+  write(DEBUG_KEY, isDebug)
 }

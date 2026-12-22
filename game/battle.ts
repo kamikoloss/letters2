@@ -52,6 +52,15 @@ export interface Wave {
   damage: number
 }
 
+/** 当たり判定の 1 マス分. y は 0 が地上, 1 が空中 */
+export interface Box {
+  /** hit: 攻撃が当たる場所, hurt: 攻撃を受ける場所 */
+  kind: 'hit' | 'hurt'
+  side: Side
+  x: number
+  y: 0 | 1
+}
+
 export type BattleEvent =
   | { type: 'hit'; side: Side; amount: number }
   | { type: 'guard' | 'guardBreak' | 'attack' | 'clash'; side: Side }
@@ -102,6 +111,8 @@ function createFighter(board: readonly PlacedPiece[], side: Side): Fighter {
 export class Battle {
   readonly fighters: [Fighter, Fighter]
   waves: Wave[] = []
+  /** このフレームで判定に使ったマス. ノックバックで動く前の位置になる (デバッグ表示用) */
+  boxes: Box[] = []
   time = 0
   /** fighters[0] から見た結果. 決着前は null */
   result: BattleResult | null = null
@@ -109,6 +120,7 @@ export class Battle {
 
   constructor(you: readonly PlacedPiece[], enemy: readonly PlacedPiece[]) {
     this.fighters = [createFighter(you, 0), createFighter(enemy, 1)]
+    this.addHurtBoxes()
   }
 
   /** 1 フレーム進める */
@@ -128,7 +140,14 @@ export class Battle {
       this.fighters[side].isGuarding = actions[side].some(({ type }) => type === 'guard')
     })
     this.updateWaves(actions, events)
-    this.applyHits([...this.getMeleeHits(actions, events), ...this.getWaveHits(prevX)], events)
+    this.boxes = []
+    this.addHurtBoxes()
+    const meleeHits = this.getMeleeHits(actions, events)
+    this.applyHits([...meleeHits, ...this.getWaveHits(prevX)], events)
+    // 空中で攻撃すると, 判定がすべて終わってから着地する
+    SIDES.forEach((side) => {
+      if (actions[side].some(({ type }) => type === 'melee')) this.fighters[side].air = 0
+    })
     this.judge()
     return events
   }
@@ -248,24 +267,40 @@ export class Battle {
     this.waves = this.waves.filter((wave) => !clashed.has(wave) && isInField(wave.x))
   }
 
+  private addBox(box: Box): void {
+    const isAdded = this.boxes.some(
+      ({ kind, side, x, y }) => kind === box.kind && side === box.side && x === box.x && y === box.y,
+    )
+    if (isInField(box.x) && !isAdded) this.boxes.push(box)
+  }
+
+  /** 無敵の間は攻撃を受けないので出さない */
+  private addHurtBoxes(): void {
+    for (const side of SIDES) {
+      const { x, air, invincible } = this.fighters[side]
+      if (invincible === 0) this.addBox({ kind: 'hurt', side, x, y: air > 0 ? 1 : 0 })
+    }
+  }
+
   private getMeleeHits(actions: Action[][], events: BattleEvent[]): Hit[] {
     const hits: Hit[] = []
-    const attackers: Fighter[] = []
     for (const side of SIDES) {
       const self = this.fighters[side]
       const target = other(side)
       const enemy = this.fighters[target]
       for (const action of actions[side].filter((a): a is MeleeAction => a.type === 'melee')) {
         events.push({ type: 'attack', side })
-        attackers.push(self)
+        for (let i = 1; i <= action.range; i++) {
+          const x = self.x + self.facing * i
+          this.addBox({ kind: 'hit', side, x, y: 0 })
+          if (self.air > 0 || action.airDamage > 0) this.addBox({ kind: 'hit', side, x, y: 1 })
+        }
         const isLow = self.air === 0 && enemy.air > 0
         const damage = isLow ? action.airDamage : action.damage
         if (Math.abs(enemy.x - self.x) > action.range || damage === 0) continue
         hits.push({ target, damage, dir: self.facing, isMelee: true })
       }
     }
-    // 空中で攻撃すると着地する
-    attackers.forEach((fighter) => (fighter.air = 0))
     return hits
   }
 
@@ -275,6 +310,8 @@ export class Battle {
       const target = other(wave.side)
       const enemy = this.fighters[target]
       const isPassing = enemy.x === wave.prevX && prevX[target] === wave.x
+      // すれ違うときは, 相手のいるマスで当たったことにする
+      this.addBox({ kind: 'hit', side: wave.side, x: isPassing ? enemy.x : wave.x, y: 0 })
       if (enemy.air > 0 || enemy.invincible > 0 || (enemy.x !== wave.x && !isPassing)) return true
       hits.push({ target, damage: wave.damage, dir: wave.dir, isMelee: false })
       return false

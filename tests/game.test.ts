@@ -193,6 +193,43 @@ describe('戦闘', () => {
     expect(battle.finish()).toBe('lose')
     expect(battle.time).toBe(TIME_LIMIT)
   })
+  it('当たり判定の表示は, 射程と高さに合う', () => {
+    const hits = (battle: Battle) => battle.boxes.filter((b) => b.kind === 'hit').map(({ x, y }) => [x, y])
+    const punch = start(['punch'], ['open'], [2, 7])
+    run(punch, 3)
+    expect(hits(punch)).toEqual([
+      [3, 0],
+      [4, 0],
+    ])
+    const upper = start(['upper'], ['open'], [2, 7])
+    run(upper, 2)
+    expect(hits(upper)).toEqual([
+      [3, 0],
+      [3, 1],
+    ])
+    const jump = start(['jump'], ['open'], [2, 7])
+    run(jump, 2)
+    expect(jump.boxes).toContainEqual({ kind: 'hurt', side: 0, x: 2, y: 1 })
+  })
+  it('攻撃が当たるのは, 赤と緑の判定が重なったときだけ', () => {
+    const rng = createRng(5)
+    for (let i = 0; i < 60; i++) {
+      const battle = new Battle(createBotBoard(1 + (i % 7), rng), createBotBoard(1 + (i % 7), rng))
+      while (!battle.result) {
+        const events = battle.step()
+        for (const side of [0, 1] as const) {
+          const isHit = events.some((e) => e.side === side && ['hit', 'guard', 'guardBreak'].includes(e.type))
+          const isOverlapping = battle.boxes.some(
+            (a) =>
+              a.kind === 'hurt' &&
+              a.side === side &&
+              battle.boxes.some((b) => b.kind === 'hit' && b.side !== side && b.x === a.x && b.y === a.y),
+          )
+          expect(isOverlapping).toBe(isHit)
+        }
+      }
+    }
+  })
   it('左右を入れ替えると結果も逆になり, 位置は常に正しい', () => {
     const rng = createRng(1)
     const flip = { win: 'lose', lose: 'win', draw: 'draw' } as const

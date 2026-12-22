@@ -8,6 +8,7 @@ import {
   type Fighter,
 } from '../../../game/battle'
 import type { Opponent } from '../../../game/opponent'
+import { loadDebug, saveDebug } from '../storage'
 import { h } from './dom'
 import { createBoardEl } from './piece'
 
@@ -88,6 +89,29 @@ export function playBattle(
       { class: 'field', style: `--width:${FIELD_WIDTH}` },
       ...sides.map(({ shark }) => shark),
     )
+    // デバッグ表示: マス目と当たり判定
+    const boxLayer = h('div', { class: 'boxes' })
+    field.prepend(h('div', { class: 'grid' }, ...Array.from({ length: FIELD_WIDTH }, () => h('i'))))
+    field.append(boxLayer)
+    let isDebug = loadDebug()
+    const applyDebug = () => {
+      field.classList.toggle('debug', isDebug)
+      debugButton.setAttribute('aria-pressed', String(isDebug))
+    }
+    const debugButton = h(
+      'button',
+      {
+        type: 'button',
+        class: 'toggle',
+        onclick: () => {
+          isDebug = !isDebug
+          saveDebug(isDebug)
+          applyDebug()
+        },
+      },
+      'デバッグ',
+    )
+    applyDebug()
     const waveEls = new Map<number, HTMLElement>()
     const clock = h('p', { class: 'clock' })
 
@@ -161,6 +185,9 @@ export function playBattle(
 
     const draw = () => {
       battle.fighters.forEach(drawFighter)
+      boxLayer.replaceChildren(
+        ...battle.boxes.map(({ kind, x, y }) => h('span', { class: kind, style: `--x:${x};--y:${y}` })),
+      )
       const alive = new Set(battle.waves.map(({ id }) => id))
       for (const [id, el] of waveEls) {
         if (alive.has(id)) continue
@@ -231,7 +258,7 @@ export function playBattle(
       h(
         'div',
         { class: 'battle' },
-        h('header', {}, h('h1', {}, `ラウンド ${round}`), clock),
+        h('header', {}, h('h1', {}, `ラウンド ${round}`), clock, debugButton),
         h('div', { class: 'pair' }, ...sides.map(({ status }) => status)),
         field,
         h('div', { class: 'controls' }, speedButton, pauseButton, stepButton, skipButton),
