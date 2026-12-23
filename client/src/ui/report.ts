@@ -30,7 +30,7 @@ function createTable(name: string, attacks: AttackStats[]): HTMLElement {
     h(
       'tr',
       {},
-      h('td', {}, stats.word.letters),
+      h('td', {}, stats.word.letters, h('small', {}, stats.word.meaning)),
       h('td', { class: 'num' }, `${stats.hits}/${stats.tries}`),
       h('td', { class: 'num' }, String(stats.damage)),
       h('td', {}, describeFails(stats)),

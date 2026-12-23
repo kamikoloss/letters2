@@ -5,7 +5,7 @@ import { createBotBoard, createStrongBotBoard } from '../game/opponent'
 import { buildProgram, countFrames, getMaxHp } from '../game/program'
 import { createRng } from '../game/rng'
 import { applyResult, buy, createRun, getRunStatus, move, reroll, sell } from '../game/run'
-import { WORDS } from '../game/words'
+import { LETTERS, WORDS } from '../game/words'
 
 const put = (uid: number, wordId: string, x: number, y: number, rot = 0): PlacedPiece => ({
   uid,
@@ -19,11 +19,17 @@ describe('単語', () => {
   it.each(WORDS.map((w) => [w.letters, w]))('%s は一筆書きの形をしている', (_, word) => {
     expect(word.cells).toHaveLength(word.letters.length)
     expect(new Set(word.cells.map(String)).size).toBe(word.letters.length)
+    expect([...word.letters].every((letter) => LETTERS.includes(letter))).toBe(true)
     for (let i = 1; i < word.cells.length; i++) {
       const [a, b] = [word.cells[i - 1], word.cells[i]]
       expect(Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1])).toBe(1)
     }
   })
+})
+
+it('つづりと ID は重複しない', () => {
+  expect(new Set(WORDS.map(({ letters }) => letters)).size).toBe(WORDS.length)
+  expect(new Set(WORDS.map(({ id }) => id)).size).toBe(WORDS.length)
 })
 
 describe('配置', () => {
@@ -41,8 +47,8 @@ describe('配置', () => {
     expect(checkPlacement([], put(1, 'jab', -1, 0)).ok).toBe(false)
   })
   it('同じ文字なら交差でき, 違う文字なら置けない', () => {
-    const board = [put(1, 'read', 0, 1)] // R E A D
-    // 縦の JAB の A を READ の A に重ねる
+    const board = [put(1, 'read', 0, 1)] // K I T A
+    // 縦の UTI の T を KITA の T に重ねる
     expect(checkPlacement(board, put(2, 'jab', 2, 0, 1))).toMatchObject({ ok: true, crosses: [1] })
     expect(checkPlacement(board, put(2, 'jab', 1, 0, 1)).ok).toBe(false)
   })
@@ -61,7 +67,7 @@ describe('プログラム', () => {
     expect(buildProgram([...board].slice(0, 3)).map(({ piece }) => piece.uid)).toEqual([3, 2, 1])
   })
   it('回転した名辞は, 回転後の 1 文字目で比べる', () => {
-    // 180 度回した JAB は B A J の並びになり, J は右端
+    // 180 度回した UTI は I T U の並びになり, U は右端
     const board = [put(1, 'jab', 0, 0, 2), put(2, 'go', 1, 1), put(3, 'go', 3, 0)]
     expect(buildProgram(board).map(({ piece }) => piece.uid)).toEqual([1, 3, 2])
   })
@@ -69,8 +75,8 @@ describe('プログラム', () => {
     const board = [put(1, 'read', 0, 1), put(2, 'jab', 2, 0, 1)]
     const program = buildProgram(board)
     expect(program.map(({ word, frames }) => [word.letters, frames])).toEqual([
-      ['JAB', [1, 1, 1]],
-      ['READ', [1, 1, 0, 1]],
+      ['UTI', [1, 1, 1]],
+      ['KITA', [1, 1, 0, 1]],
     ])
     expect(countFrames(program)).toBe(6)
     expect(getMaxHp(board)).toBe(200 + 15 * 7)
@@ -96,7 +102,7 @@ describe('戦闘', () => {
     run(battle, 1)
     expect(lost(battle, 1)).toBe(70)
     expect(battle.fighters[1].x).toBe(6)
-    run(battle, 1) // PUNCH の発生は 3 フレーム目だが, 止められている
+    run(battle, 1) // 大パンチの発生は 3 フレーム目だが, 止められている
     expect(lost(battle, 0)).toBe(0)
   })
   it('同時に当たれば相打ちになる', () => {
@@ -184,9 +190,9 @@ describe('戦闘', () => {
     run(passed, 5)
     expect(passed.fighters[0].x).toBe(3)
   })
-  it('READ は発生前の攻撃にも反応する', () => {
+  it('攻撃読みは発生前の攻撃にも反応する', () => {
     const battle = start(['read', 'go'], ['open', 'punch'], [2, 7])
-    // 4 フレーム目の時点で相手はまだ OPEN なので外れる
+    // 4 フレーム目の時点で相手はまだ open なので外れる
     expect(run(battle, 4)).toContainEqual({ type: 'condition', side: 0, ok: false })
     const reading = start(['read', 'go'], ['go', 'punch'], [2, 7])
     expect(run(reading, 4)).toContainEqual({ type: 'condition', side: 0, ok: true })

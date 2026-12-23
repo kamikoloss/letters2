@@ -33,6 +33,11 @@ describe('POST /api/match', () => {
     expect(await (await match(kv, { runId: 'b', round: 10, board })).json()).toEqual({ board: null })
     expect(await (await match(kv, { runId: 'b', round: 1, board })).json()).toEqual({ board })
   })
+  it('つづりを変える前の盤面とは当たらない', async () => {
+    const kv = createKv()
+    kv.map.set('1:0:x', { value: JSON.stringify(board), metadata: { runId: 'old' } })
+    expect(await (await match(kv, { runId: 'a', round: 1, board })).json()).toEqual({ board: null })
+  })
   it.each([
     ['空の盤面', { board: [] }],
     ['存在しない単語', { board: [{ ...board[0], wordId: 'xxx' }] }],

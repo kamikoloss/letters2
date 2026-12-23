@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { validator } from 'hono/validator'
 import { isValidBoard, type PlacedPiece } from '../../game/board'
 import { getBoardPrice, getMaxBoardPrice } from '../../game/run'
+import { WORDS_VERSION } from '../../game/words'
 
 interface Bindings {
   GHOSTS: KVNamespace
@@ -11,6 +12,8 @@ interface Bindings {
 
 interface GhostMetadata {
   runId: string
+  /** 記録したときの WORDS_VERSION. 古い記録にはない */
+  words?: number
 }
 
 export interface MatchRequest {
@@ -102,11 +105,13 @@ const app = new Hono<{ Bindings: Bindings }>()
     async (c) => {
       const { runId, round, board } = c.req.valid('json')
       const { keys } = await c.env.GHOSTS.list<GhostMetadata>({ prefix: `${round}:`, limit: CANDIDATES })
-      const candidates = keys.filter(({ metadata }) => metadata?.runId !== runId)
+      const candidates = keys.filter(
+        ({ metadata }) => metadata?.words === WORDS_VERSION && metadata.runId !== runId,
+      )
       const key = candidates[Math.floor(Math.random() * candidates.length)]
       const opponent = key ? await c.env.GHOSTS.get<PlacedPiece[]>(key.name, 'json') : null
 
-      const metadata: GhostMetadata = { runId }
+      const metadata: GhostMetadata = { runId, words: WORDS_VERSION }
       await c.env.GHOSTS.put(createGhostKey(round), JSON.stringify(board), {
         expirationTtl: GHOST_TTL,
         metadata,

@@ -14,7 +14,7 @@ import {
   type Run,
 } from '../../../game/run'
 import { saveRun } from '../storage'
-import { getWord } from '../../../game/words'
+import { getLabel, getWord } from '../../../game/words'
 import { h } from './dom'
 import { isDragging, makeDraggable, makeTappable, type Drop } from './drag'
 import { createCoins, createLives, createWins } from './icons'
@@ -108,7 +108,7 @@ export function showPrep(
       {
         type: 'button',
         class: `card ${isChosen ? 'selected' : ''} ${canBuy(run, index) ? '' : 'poor'}`,
-        'aria-label': `${word.letters} ${word.price} コイン`,
+        'aria-label': `${getLabel(word)} ${word.price} コイン`,
       },
       h('span', { class: 'fit' }, createPieceEl({ wordId, rot: 0 })),
       h('span', { class: 'price' }, createCoins(word.price)),
@@ -234,7 +234,7 @@ export function showPrep(
     boardEl = createBoardEl(run.board, (piece) => ({
       class: isSelected(piece.uid) ? 'selected' : '',
       role: 'button',
-      'aria-label': getWord(piece.wordId).letters,
+      'aria-label': getLabel(getWord(piece.wordId)),
     }))
     for (const piece of run.board)
       attachOwned(boardEl.querySelector<HTMLElement>(`[data-uid="${piece.uid}"]`)!, piece)
@@ -247,7 +247,7 @@ export function showPrep(
         {
           type: 'button',
           class: `slot ${isSelected(piece.uid) ? 'selected' : ''}`,
-          'aria-label': getWord(piece.wordId).letters,
+          'aria-label': getLabel(getWord(piece.wordId)),
         },
         h('span', { class: 'fit' }, createPieceEl(piece)),
       )

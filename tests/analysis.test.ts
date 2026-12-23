@@ -18,15 +18,15 @@ describe('勝因と敗因', () => {
   it('近づかずに殴ると, 届かないことが敗因になる', () => {
     const analysis = analyzeBattle([put(1, 'jab', 0, 0)], [put(1, 'wave', 0, 0)])
     expect(analysis.result).toBe('lose')
-    expect(analysis.causes[0].text).toContain('相手の WAVE に')
-    expect(analysis.causes[1].text).toMatch(/^JAB が .*届かない$/)
+    expect(analysis.causes[0].text).toContain('相手の KIKO (波動) に')
+    expect(analysis.causes[1].text).toMatch(/^UTI \(小パンチ\) が .*届かない$/)
     expect(getHints(analysis)).toHaveLength(2)
   })
   it('勝ったときは, 当てた攻撃と相手の失敗を勝因にする', () => {
     const analysis = analyzeBattle([put(1, 'wave', 0, 0)], [put(1, 'jab', 0, 0)])
     expect(analysis.result).toBe('win')
-    expect(analysis.causes[0].text).toMatch(/^WAVE が/)
-    expect(analysis.causes[1].text).toMatch(/^相手の JAB が .*届かない$/)
+    expect(analysis.causes[0].text).toMatch(/^KIKO \(波動\) が/)
+    expect(analysis.causes[1].text).toMatch(/^相手の UTI \(小パンチ\) が .*届かない$/)
     // 相手への助言を, 自分への助言として出さない
     expect(getHints(analysis).join()).not.toContain('近づく')
   })

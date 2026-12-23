@@ -1,6 +1,6 @@
 import { isValidBoard } from '../../game/board'
 
-import type { Run } from '../../game/run'
+import { getBoardPrice, type Run } from '../../game/run'
 import { hasWord } from '../../game/words'
 
 // データ構造を変えたときは末尾の番号を上げる (古い保存データは読まれなくなる)
@@ -28,9 +28,18 @@ export function loadRun(): Run | null {
   const run = read<Run>(RUN_KEY)
   if (!run) return null
   try {
-    // 単語の調整で無効になった保存データは捨てる
-    const ids = [...run.shop.filter((id) => id !== null), ...run.bench.map((p) => p.wordId)]
-    return ids.every(hasWord) && isValidBoard(run.board) ? run : null
+    // なくなった名辞を含む保存データは捨てる
+    const ids = [
+      ...run.shop.filter((id) => id !== null),
+      ...[...run.bench, ...run.board].map((p) => p.wordId),
+    ]
+    if (!ids.every(hasWord)) return null
+    // つづりや形が変わって正しく置けなくなった盤面は, 買値で払い戻す
+    if (!isValidBoard(run.board)) {
+      run.coins += getBoardPrice(run.board)
+      run.board = []
+    }
+    return run
   } catch {
     return null
   }

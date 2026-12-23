@@ -1012,6 +1012,10 @@ dialog ul {
   padding-left: 1.2em;
 }
 
+.report td small {
+  white-space: nowrap;
+}
+
 .report small {
   display: block;
   font-size: 0.75rem;

@@ -1,6 +1,6 @@
 import { Battle, type BattleResult, type MissReason, type Side } from './battle'
 import type { PlacedPiece } from './board'
-import type { Word } from './words'
+import { getLabel, getWord, type Word } from './words'
 
 /** 攻撃が通らなかった理由 */
 export type FailReason = MissReason | 'guard' | 'armor' | 'clash' | 'interrupt'
@@ -50,19 +50,21 @@ export const FAIL_LABEL: Record<FailReason, string> = {
   interrupt: '出る前に止められた',
 }
 
+const name = (id: string) => getLabel(getWord(id))
+
 const FAIL_HINT: Record<FailReason, string> = {
-  range: '攻撃の前に GO や DASH を置いて近づくか、NEAR の次に置いて近いときだけ出す',
-  air: '近づいて、AIR の次に置いた UPPER で跳んだ相手を落とす',
+  range: `攻撃の前に ${name('go')} や ${name('dash')} を置いて近づくか、${name('near')} の次に置いて近いときだけ出す`,
+  air: `近づいて、${name('air')} の次に置いた ${name('upper')} で跳んだ相手を落とす`,
   invincible: '攻撃と攻撃の間に移動やガードを挟み、当たる時間をずらす',
   dodge: '攻撃を出す時間をずらして、回避が終わった隙に当てる',
   waveLeft: '同じ弾の間に別の攻撃や移動を挟む',
-  expired: '相手が近づいてくる場所に置く。HOOK で引き寄せてもよい',
-  parry: 'GRAB で投げるか、FAKE で誘ってから攻撃する',
+  expired: `相手が近づいてくる場所に置く。${name('hook')} で引き寄せてもよい`,
+  parry: `${name('grab')} で投げるか、${name('fake')} で誘ってから攻撃する`,
   reflect: '弾を減らし、近づいて直接攻撃する',
-  armor: 'GRAB で投げるか、COMBO で受け止めきれない回数を当てる',
-  guard: 'GRAB で投げるか、SMASH や COMBO でガードを切る',
-  clash: '弾を減らし、HOP で跳び越えて近づく',
-  interrupt: 'READ の次に GUARD を置き、相手の攻撃を防いでから出す',
+  armor: `${name('grab')} で投げるか、${name('combo')} で受け止めきれない回数を当てる`,
+  guard: `${name('grab')} で投げるか、${name('smash')} や ${name('combo')} でガードを切る`,
+  clash: `弾を減らし、${name('hop')} で跳び越えて近づく`,
+  interrupt: `${name('read')} の次に ${name('guard')} を置き、相手の攻撃を防いでから出す`,
 }
 
 const REPEAT_HINT = '同じ攻撃が続かないように、別の攻撃を間に置く'
@@ -176,7 +178,7 @@ export function analyzeBattle(you: readonly PlacedPiece[], enemy: readonly Place
 
 function getBestAttack([best]: AttackStats[]): Reason | null {
   if (!best || best.damage === 0) return null
-  return { text: `${best.word.letters} が ${best.hits} 回当たり、${best.damage} ダメージ`, hint: '' }
+  return { text: `${getLabel(best.word)} が ${best.hits} 回当たり、${best.damage} ダメージ`, hint: '' }
 }
 
 /** 一番多くダメージを受けた攻撃と, その防ぎ方 */
@@ -184,21 +186,21 @@ function getWorstDamage([worst]: AttackStats[]): Reason | null {
   if (!worst || worst.damage === 0) return null
   const { word, hits, damage } = worst
   return {
-    text: `相手の ${word.letters} に ${hits} 回当たり、${damage} ダメージを受けた`,
+    text: `相手の ${getLabel(word)} に ${hits} 回当たり、${damage} ダメージを受けた`,
     hint: getDefenseHint(word),
   }
 }
 
 function getDefenseHint({ id, actions }: Word): string {
-  if (id === 'counter') return '当て身は投げに弱い。NEAR の次に GRAB を置く'
+  if (id === 'counter') return `当て身は投げに弱い。${name('near')} の次に ${name('grab')} を置く`
   if (id === 'mirror') return 'はね返される弾を減らし、近づいて直接攻撃する'
   if (actions.some((action) => action?.type === 'wave')) {
-    return 'BALL の次に JUMP や MIRROR を置いて、弾をよけるかはね返す'
+    return `${name('ball')} の次に ${name('jump')} や ${name('mirror')} を置いて、弾をよけるかはね返す`
   }
   if (actions.some((action) => action?.type === 'melee' && action.isThrow)) {
-    return '投げはガードできない。NEAR の次に FLIP や BACK を置いてよける'
+    return `投げはガードできない。${name('near')} の次に ${name('flip')} や ${name('back')} を置いてよける`
   }
-  return 'READ の次に GUARD や PARRY を置いて、攻撃を防ぐ'
+  return `${name('read')} の次に ${name('guard')} や ${name('parry')} を置いて、攻撃を防ぐ`
 }
 
 /** 通らなかった攻撃のうち, 一番多くダメージを損した理由 */
@@ -214,13 +216,13 @@ function getFailure(attacks: AttackStats[]): Reason | null {
       if (count < 2 && count < tries / 2) continue
       const reason = key as FailReason
       suggest(count * power, {
-        text: `${word.letters} が ${tries} 回中 ${count} 回、${FAIL_LABEL[reason]}`,
+        text: `${getLabel(word)} が ${tries} 回中 ${count} 回、${FAIL_LABEL[reason]}`,
         hint: FAIL_HINT[reason],
       })
     }
     if (weakHits >= 2) {
       suggest((weakHits * power) / 2, {
-        text: `${word.letters} の命中 ${hits} 回中 ${weakHits} 回が、連続のため威力半減`,
+        text: `${getLabel(word)} の命中 ${hits} 回中 ${weakHits} 回が、連続のため威力半減`,
         hint: REPEAT_HINT,
       })
     }
@@ -233,7 +235,7 @@ function getShortage(yours: AttackStats[], enemys: AttackStats[]): Reason {
   const count = (attacks: AttackStats[]) => attacks.reduce((sum, { tries }) => sum + tries, 0)
   const [tries, enemyTries] = [count(yours), count(enemys)]
   if (yours.length === 0) {
-    return { text: '攻撃の名辞が盤面にない', hint: 'JAB や PUNCH などの赤い名辞を置く' }
+    return { text: '攻撃の名辞が盤面にない', hint: `${name('jab')} や ${name('punch')} などの赤い名辞を置く` }
   }
   if (tries === 0) {
     return {
@@ -247,7 +249,10 @@ function getShortage(yours: AttackStats[], enemys: AttackStats[]): Reason {
       hint: '攻撃を増やすか、同じ文字を重ねて 1 周を短くする',
     }
   }
-  return { text: '攻撃は通っているが、威力が足りない', hint: 'PUNCH や UPPER など強い攻撃に替える' }
+  return {
+    text: '攻撃は通っているが、威力が足りない',
+    hint: `${name('punch')} や ${name('upper')} など強い攻撃に替える`,
+  }
 }
 
 function getPower({ actions }: Word): number {

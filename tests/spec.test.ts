@@ -14,8 +14,8 @@ const rows = readFileSync('SPEC.md', 'utf8')
   )
 
 it('SPEC.md の名辞の表が実装と一致する', () => {
-  const actual = rows.map(([letters, meaning, , price, length, frames, effect]) => ({
-    head: [letters, meaning, price, length, frames],
+  const actual = rows.map(([letters, , id, meaning, , price, length, frames, effect]) => ({
+    head: [letters, id, meaning, price, length, frames],
     damages: [...effect.matchAll(/(\d+) ダメージ/g)].map(([, n]) => Number(n)),
   }))
   const expected = WORDS.map((word) => {
@@ -29,7 +29,14 @@ it('SPEC.md の名辞の表が実装と一致する', () => {
     })
     const frames = first === last ? `${first}` : `${first}-${last}`
     return {
-      head: [word.letters, word.meaning, `${word.price}`, `${word.letters.length}F`, frames],
+      head: [
+        word.letters,
+        `\`${word.id}\``,
+        word.meaning,
+        `${word.price}`,
+        `${word.letters.length}F`,
+        frames,
+      ],
       // 連打や当て身のように同じ威力が続くものは, 1 回だけ書く
       damages: [...new Set(damages.filter((n) => n))],
     }
