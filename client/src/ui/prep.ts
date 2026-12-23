@@ -16,7 +16,7 @@ import {
 import { saveRun } from '../storage'
 import { getWord } from '../../../game/words'
 import { h } from './dom'
-import { isDragging, makeDraggable, type Drop } from './drag'
+import { isDragging, makeDraggable, makeTappable, type Drop } from './drag'
 import { createCoins, createLives, createWins } from './icons'
 import { createBoardEl, createFrameMeter, createPieceEl } from './piece'
 
@@ -131,6 +131,20 @@ export function showPrep(
       },
     })
     return card
+  }
+
+  const rerollButton = () => {
+    const el = h(
+      'button',
+      { type: 'button', disabled: run.coins < REROLL_COST },
+      '入れ替え ',
+      createCoins(REROLL_COST),
+    )
+    makeTappable(el, () => {
+      if (selected?.type === 'shop') selected = null
+      commit(reroll(run, Math.random))
+    })
+    return el
   }
 
   const attachOwned = (el: HTMLElement, piece: Piece) => {
@@ -275,24 +289,7 @@ export function showPrep(
           infoPanel(),
           h('h2', {}, '手持ち'),
           h('div', { class: 'bench', 'data-zone': 'bench' }, ...bench),
-          h(
-            'div',
-            { class: 'shop-head' },
-            h('h2', {}, 'ショップ'),
-            h(
-              'button',
-              {
-                type: 'button',
-                disabled: run.coins < REROLL_COST,
-                onclick: () => {
-                  if (selected?.type === 'shop') selected = null
-                  commit(reroll(run, Math.random))
-                },
-              },
-              '入れ替え ',
-              createCoins(REROLL_COST),
-            ),
-          ),
+          h('div', { class: 'shop-head' }, h('h2', {}, 'ショップ'), rerollButton()),
           h('div', { class: 'shop' }, ...run.shop.map(shopCard)),
           h(
             'div',

@@ -590,6 +590,8 @@ header {
 
 .shop-head button {
   min-height: 2rem;
+  /* 指が滑ってもスクロール扱いにしない */
+  touch-action: none;
 }
 
 .shop-head {
@@ -1122,6 +1124,8 @@ dialog .buttons {
 
   /* 入れ替えは, ショップの 6 枠目の空きに置く */
   .shop-head {
+    /* 同じ場所に重なる .shop より手前に出さないと押せない */
+    z-index: 1;
     grid-row: 3;
     grid-column: 2;
     place-self: end;

@@ -39,6 +39,30 @@ export function makeDraggable(el: HTMLElement, options: DragOptions): void {
   })
 }
 
+/**
+ * ボタンの上で押して離したら実行する.
+ * タッチの click は指が少し滑ると発生しないので, 続けて押すボタンではこちらを使う
+ */
+export function makeTappable(el: HTMLElement, onTap: () => void): void {
+  let pressed: number | null = null
+  el.addEventListener('click', (e) => {
+    // pointerup で処理済みなので, キーボード操作だけを拾う
+    if (e.detail === 0) onTap()
+  })
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button === 0 && !active) pressed = e.pointerId
+  })
+  el.addEventListener('pointercancel', () => {
+    pressed = null
+  })
+  el.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== pressed) return
+    pressed = null
+    // 押したまま外へ出して離したときは取り消す
+    if (!active && el.contains(document.elementFromPoint(e.clientX, e.clientY))) onTap()
+  })
+}
+
 function startDrag(
   el: HTMLElement,
   down: PointerEvent,
