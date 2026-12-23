@@ -446,16 +446,20 @@ header {
   font-weight: 700;
 }
 
-.startup {
-  background: #2a8a58;
+/* 名辞の種類の色と間違えないように, 色を使わず塗りと枠線で区別する */
+.meter .startup,
+.meter .recovery {
+  border: 0.125rem solid var(--ink);
+  color: var(--ink);
+  line-height: 1.125rem;
 }
 
-.active {
-  background: #d5493f;
+.meter .recovery {
+  border-style: dashed;
 }
 
-.recovery {
-  background: #2f6fc4;
+.meter .active {
+  background: var(--ink);
 }
 
 .meter .cut {
