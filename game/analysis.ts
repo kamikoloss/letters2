@@ -3,7 +3,7 @@ import type { PlacedPiece } from './board'
 import type { Word } from './words'
 
 /** 攻撃が通らなかった理由 */
-export type FailReason = MissReason | 'guard' | 'clash' | 'interrupt'
+export type FailReason = MissReason | 'guard' | 'armor' | 'clash' | 'interrupt'
 
 /** 攻撃の名辞 1 種類分の記録. 同じ名辞が複数あれば合算する */
 export interface AttackStats {
@@ -39,19 +39,29 @@ export const FAIL_LABEL: Record<FailReason, string> = {
   range: '届かない',
   air: '跳んでかわされた',
   invincible: '無敵中だった',
-  waveLeft: '前の波動が残っていた',
+  dodge: '回避された',
+  waveLeft: '前の弾が残っていた',
+  expired: '踏まれずに消えた',
+  parry: '受け流された',
+  reflect: 'はね返された',
+  armor: '受け止められた',
   guard: 'ガードされた',
   clash: '相殺された',
   interrupt: '出る前に止められた',
 }
 
 const FAIL_HINT: Record<FailReason, string> = {
-  range: '攻撃の前に GO や DASH を置いて近づく',
+  range: '攻撃の前に GO や DASH を置いて近づくか、NEAR の次に置いて近いときだけ出す',
   air: '近づいて、AIR の次に置いた UPPER で跳んだ相手を落とす',
   invincible: '攻撃と攻撃の間に移動やガードを挟み、当たる時間をずらす',
-  waveLeft: '波動の間に別の攻撃や移動を挟む',
-  guard: '攻撃を続けてガードを切る。切れた後は OPEN の次の攻撃で狙う',
-  clash: '波動を減らし、HOP で跳び越えて近づく',
+  dodge: '攻撃を出す時間をずらして、回避が終わった隙に当てる',
+  waveLeft: '同じ弾の間に別の攻撃や移動を挟む',
+  expired: '相手が近づいてくる場所に置く。HOOK で引き寄せてもよい',
+  parry: 'GRAB で投げるか、FAKE で誘ってから攻撃する',
+  reflect: '弾を減らし、近づいて直接攻撃する',
+  armor: 'GRAB で投げるか、COMBO で受け止めきれない回数を当てる',
+  guard: 'GRAB で投げるか、SMASH や COMBO でガードを切る',
+  clash: '弾を減らし、HOP で跳び越えて近づく',
   interrupt: 'READ の次に GUARD を置き、相手の攻撃を防いでから出す',
 }
 
@@ -107,6 +117,14 @@ export function analyzeBattle(you: readonly PlacedPiece[], enemy: readonly Place
         case 'guardBreak':
           fail(attacker, event.step, 'guard')
           break
+        case 'armor': {
+          const damage = Math.min(event.amount, hp[event.side])
+          hp[event.side] -= damage
+          damages[attacker] += damage
+          get(attacker, event.step).damage += damage
+          fail(attacker, event.step, 'armor')
+          break
+        }
         case 'clash':
           event.steps.forEach((step, side) => fail(side as Side, step, 'clash'))
           break
@@ -165,13 +183,22 @@ function getBestAttack([best]: AttackStats[]): Reason | null {
 function getWorstDamage([worst]: AttackStats[]): Reason | null {
   if (!worst || worst.damage === 0) return null
   const { word, hits, damage } = worst
-  const isWave = word.actions.some((action) => action?.type === 'wave')
   return {
     text: `相手の ${word.letters} に ${hits} 回当たり、${damage} ダメージを受けた`,
-    hint: isWave
-      ? 'READ の次に JUMP や GUARD を置いて、波動をよける'
-      : 'READ の次に GUARD や BACK を置いて、攻撃を防ぐ',
+    hint: getDefenseHint(word),
   }
+}
+
+function getDefenseHint({ id, actions }: Word): string {
+  if (id === 'counter') return '当て身は投げに弱い。NEAR の次に GRAB を置く'
+  if (id === 'mirror') return 'はね返される弾を減らし、近づいて直接攻撃する'
+  if (actions.some((action) => action?.type === 'wave')) {
+    return 'BALL の次に JUMP や MIRROR を置いて、弾をよけるかはね返す'
+  }
+  if (actions.some((action) => action?.type === 'melee' && action.isThrow)) {
+    return '投げはガードできない。NEAR の次に FLIP や BACK を置いてよける'
+  }
+  return 'READ の次に GUARD や PARRY を置いて、攻撃を防ぐ'
 }
 
 /** 通らなかった攻撃のうち, 一番多くダメージを損した理由 */

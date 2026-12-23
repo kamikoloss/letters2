@@ -5,17 +5,60 @@ export type Condition =
   | 'enemyAir' // 相手が飛んでいる
   | 'enemyAttacking' // 相手が攻撃している
   | 'enemyGuardBroken' // 相手のガードが切れている
+  | 'enemyNear' // 相手が NEAR_DISTANCE マス以内にいる
+  | 'enemyFar' // 相手が FAR_DISTANCE マス以上離れている
+  | 'enemyRecovering' // 相手が攻撃の後の硬直中
+  | 'enemyGuarding' // 相手がガードしている
+  | 'enemyShooting' // 相手の弾がある
+  | 'enemyCornered' // 相手が壁際 (壁から 1 マス以内) にいる
+  | 'selfLanded' // 自分が最後に出した攻撃が当たった
+  | 'selfBehind' // 残り体力の割合で負けている
+
+export const NEAR_DISTANCE = 2
+export const FAR_DISTANCE = 4
+
+/** パンチや投げなど, 弾でない攻撃 */
+export interface Melee {
+  type: 'melee'
+  range: number
+  damage: number
+  /** 地上から空中の相手に当てたときの威力. 省略すると当たらない */
+  airDamage?: number
+  /** 相手が攻撃の名辞を実行している途中 (硬直も含む) に当てたときの威力 */
+  punishDamage?: number
+  /** ガード, 受け止め, パリィでは防げない */
+  isThrow?: boolean
+  /** 相手を後ろへ動かすマス数. 負なら引き寄せる. 省略すると 1 */
+  push?: number
+  /** 当てた相手と位置を入れ替える */
+  isSwap?: boolean
+  /** 当てた相手が動けない時間. 省略すると普通ののけぞり */
+  stun?: number
+  /** ガードを減らす回数. 省略すると 1 */
+  guardDamage?: number
+  /** 攻撃中の相手に当てるか, 壁にぶつけると, 追撃できるほど長くのけぞらせる */
+  isCrumple?: boolean
+  /** このフレームの間, どの攻撃にも当たらない */
+  isSafe?: boolean
+}
 
 /** 文字を実行したときに起きること */
 export type Action =
   | { type: 'move'; dx: 1 | -1 } // 1 マス歩く (正が前)
-  | { type: 'jump'; dx: number; air: number } // dx マス先へ跳び, air フレーム空中にいる
-  | { type: 'melee'; range: number; damage: number; airDamage: number } // airDamage: 地上から空中の相手に当てたとき (0 なら当たらない)
-  | { type: 'wave'; damage: number } // 前に進む波動を出す
+  | { type: 'jump'; dx: number; air: number; isSafe?: boolean } // dx マス先へ跳び, air フレーム空中にいる. air が 0 なら地上ですり抜ける
+  | Melee
+  | { type: 'wave'; damage: number; interval: number; life?: number } // interval フレームに 1 マス進む弾を出す. 0 ならその場に残る. life フレームで消える
   | { type: 'guard' } // このフレームの間ガードする
+  | { type: 'dodge' } // このフレームの間, どの攻撃にも当たらない
+  | { type: 'armor'; hits: number; time: number } // time フレームの間, hits 回まで攻撃を受けても止まらない
+  | { type: 'parry'; damage: number; stun: number } // このフレームに受けた攻撃を無効にし, 殴ってきた相手に反撃する
+  | { type: 'reflect' } // このフレームの間, 弾をはね返す
+  | { type: 'charge' } // 次の攻撃を強くする
+  | { type: 'feint' } // 攻撃に見せかける. 同じ攻撃の連続も途切れる
+  | { type: 'recharge' } // ガードを全回復する
   | { type: 'condition'; test: Condition }
 
-export type WordKind = 'move' | 'attack' | 'guard' | 'condition'
+export type WordKind = 'move' | 'attack' | 'guard' | 'support' | 'condition'
 
 /** 名辞. 1 文字が 1 フレームに当たる */
 export interface Word {
@@ -45,12 +88,15 @@ function shape(...rows: string[]): Point[] {
 const forward: Action = { type: 'move', dx: 1 }
 const backward: Action = { type: 'move', dx: -1 }
 const guard: Action = { type: 'guard' }
-const melee = (range: number, damage: number, airDamage = 0): Action => ({
+const dodge: Action = { type: 'dodge' }
+const reflect: Action = { type: 'reflect' }
+const melee = (range: number, damage: number, options: Partial<Melee> = {}): Melee => ({
   type: 'melee',
   range,
   damage,
-  airDamage,
+  ...options,
 })
+const parry = (damage: number, stun = 0): Action => ({ type: 'parry', damage, stun })
 const condition = (test: Condition): Action => ({ type: 'condition', test })
 
 const define = (word: Omit<Word, 'id'>): Word => ({ ...word, id: word.letters.toLowerCase() })
@@ -103,6 +149,33 @@ export const WORDS: readonly Word[] = [
     actions: [null, { type: 'jump', dx: 2, air: 4 }, null],
   }),
   define({
+    letters: 'RUSH',
+    meaning: '突進',
+    description: '前に 3 マス、すばやく進む',
+    kind: 'move',
+    price: 3,
+    cells: shape('12', '43'),
+    actions: [forward, forward, forward, null],
+  }),
+  define({
+    letters: 'FLIP',
+    meaning: '後ろ宙返り',
+    description: '2 マス後ろへ跳ぶ。跳んでいる間は投げとパンチに当たらない',
+    kind: 'move',
+    price: 2,
+    cells: shape('.4', '.3', '12'),
+    actions: [null, { type: 'jump', dx: -2, air: 4 }, null, null],
+  }),
+  define({
+    letters: 'ROLL',
+    meaning: '前転',
+    description: '2 マス前へ転がり、相手をすり抜ける。出だしはどの攻撃にも当たらない',
+    kind: 'move',
+    price: 3,
+    cells: shape('12', '.3', '.4'),
+    actions: [dodge, { type: 'jump', dx: 2, air: 0, isSafe: true }, dodge, null],
+  }),
+  define({
     letters: 'JAB',
     meaning: '小パンチ',
     description: '発生が早い、射程 1 の攻撃',
@@ -123,11 +196,11 @@ export const WORDS: readonly Word[] = [
   define({
     letters: 'WAVE',
     meaning: '波動',
-    description: '前へ進む波動を出す。空中の相手には当たらない。自分の波動が残っている間は出ない',
+    description: '前へ進む波動を出す。空中の相手には当たらない。自分の WAVE が残っている間は出ない',
     kind: 'attack',
     price: 3,
     cells: shape('12.', '.34'),
-    actions: [null, null, { type: 'wave', damage: 65 }, null],
+    actions: [null, null, { type: 'wave', damage: 65, interval: 1 }, null],
   }),
   define({
     letters: 'UPPER',
@@ -136,7 +209,178 @@ export const WORDS: readonly Word[] = [
     kind: 'attack',
     price: 3,
     cells: shape('.5', '.4', '23', '1.'),
-    actions: [null, melee(1, 95, 220), null, null, null],
+    actions: [null, melee(1, 95, { airDamage: 220 }), null, null, null],
+  }),
+  define({
+    letters: 'POKE',
+    meaning: '牽制',
+    description: '発生が早い、射程 2 の攻撃。威力は低い',
+    kind: 'attack',
+    price: 2,
+    cells: shape('1.', '23', '.4'),
+    actions: [null, melee(2, 45), null, null],
+  }),
+  define({
+    letters: 'KICK',
+    meaning: '長い蹴り',
+    description: '射程 3 の攻撃。遠くから届くが、威力は低め',
+    kind: 'attack',
+    price: 3,
+    cells: shape('12', '.3', '.4'),
+    actions: [null, null, melee(3, 75), null],
+  }),
+  define({
+    letters: 'SWEEP',
+    meaning: '足払い',
+    description: '射程 2 の攻撃。当たると長く倒れるので、先に動ける',
+    kind: 'attack',
+    price: 3,
+    cells: shape('123', '..4', '..5'),
+    actions: [null, null, melee(2, 70, { stun: 6 }), null, null],
+  }),
+  define({
+    letters: 'SLIDE',
+    meaning: '滑り込み',
+    description: '前に 1 マス進んでから、射程 1 の攻撃を出す',
+    kind: 'attack',
+    price: 3,
+    cells: shape('12..', '.345'),
+    actions: [null, forward, melee(1, 85), null, null],
+  }),
+  define({
+    letters: 'TACKLE',
+    meaning: '体当たり',
+    description: '1 回だけ攻撃を受け止めながら 2 マス進み、相手を 2 マス押し出す',
+    kind: 'attack',
+    price: 4,
+    cells: shape('123', '654'),
+    actions: [{ type: 'armor', hits: 1, time: 4 }, forward, forward, melee(1, 80, { push: 2 }), null, null],
+  }),
+  define({
+    letters: 'DIVE',
+    meaning: '飛び込み',
+    description: '2 マス前へ跳び、空中から攻撃する。跳び越すと後ろから当たり、ガードされない',
+    kind: 'attack',
+    price: 3,
+    cells: shape('1.', '23', '.4'),
+    actions: [null, { type: 'jump', dx: 2, air: 3 }, melee(1, 80), null],
+  }),
+  define({
+    letters: 'COMBO',
+    meaning: '連打',
+    description: '3 回続けて打つ。当たるのは 1 回だけだが、ガードや受け止めを一気に崩す',
+    kind: 'attack',
+    price: 3,
+    cells: shape('12.', '.34', '..5'),
+    actions: [null, melee(1, 65), melee(1, 65), melee(1, 65), null],
+  }),
+  define({
+    letters: 'SMASH',
+    meaning: 'ガード崩し',
+    description: '発生は遅いが、1 回でガードを切る',
+    kind: 'attack',
+    price: 3,
+    cells: shape('1..', '234', '..5'),
+    actions: [null, null, null, melee(1, 125, { guardDamage: 2 }), null],
+  }),
+  define({
+    letters: 'IMPACT',
+    meaning: 'インパクト',
+    description:
+      '攻撃を 2 回受け止めて打ち返す。攻撃中の相手や壁際では大きくのけぞらせる。隙が大きく、投げに弱い',
+    kind: 'attack',
+    price: 4,
+    cells: shape('123', '..4', '.65'),
+    actions: [
+      null,
+      { type: 'armor', hits: 2, time: 3 },
+      forward,
+      melee(2, 100, { push: 3, isCrumple: true }),
+      null,
+      null,
+    ],
+  }),
+  define({
+    letters: 'PUNISH',
+    meaning: '差し返し',
+    description: '射程 3 の攻撃。攻撃中や攻撃を外した相手には大ダメージ',
+    kind: 'attack',
+    price: 3,
+    cells: shape('123', '654'),
+    actions: [null, null, melee(3, 45, { punishDamage: 150 }), null, null, null],
+  }),
+  define({
+    letters: 'DRAGON',
+    meaning: '無敵昇竜',
+    description: 'どの攻撃にも負けない、射程 1 の攻撃。外すと隙がとても大きい',
+    kind: 'attack',
+    price: 4,
+    cells: shape('12.', '.34', '.65'),
+    actions: [dodge, melee(1, 100, { airDamage: 180, isSafe: true }), null, null, null, null],
+  }),
+  define({
+    letters: 'BURST',
+    meaning: '切り返し',
+    description: 'どの攻撃にも負けずに、相手を 4 マス吹き飛ばす。威力は低い',
+    kind: 'attack',
+    price: 3,
+    cells: shape('123', '.54'),
+    actions: [dodge, dodge, melee(2, 35, { push: 4, isSafe: true }), null, null],
+  }),
+  define({
+    letters: 'GRAB',
+    meaning: '投げ',
+    description: 'ガードも受け止めもできない、射程 1 の攻撃。空中の相手には当たらない',
+    kind: 'attack',
+    price: 3,
+    cells: shape('12', '43'),
+    actions: [null, null, melee(1, 105, { isThrow: true }), null],
+  }),
+  define({
+    letters: 'SWITCH',
+    meaning: '入れ替え投げ',
+    description: '射程 1 の投げ。相手と位置を入れ替えて、壁際の有利と不利を逆にする',
+    kind: 'attack',
+    price: 3,
+    cells: shape('12..', '.345', '...6'),
+    actions: [null, melee(1, 80, { isThrow: true, isSwap: true }), null, null, null, null],
+  }),
+  define({
+    letters: 'HOOK',
+    meaning: '引き寄せ',
+    description: '射程 4 の攻撃。当たると相手を 2 マス引き寄せる',
+    kind: 'attack',
+    price: 3,
+    cells: shape('14', '23'),
+    actions: [null, null, melee(4, 55, { push: -2 }), null],
+  }),
+  define({
+    letters: 'LASER',
+    meaning: '光線',
+    description: '発生は遅いが、射程 7 まで一瞬で届く。空中の相手には当たらない',
+    kind: 'attack',
+    price: 3,
+    cells: shape('123', '.54'),
+    actions: [null, null, null, melee(7, 60), null],
+  }),
+  define({
+    letters: 'ORB',
+    meaning: '遅い弾',
+    description: '2 フレームに 1 マス進む、強い弾を出す。自分の ORB が残っている間は出ない',
+    kind: 'attack',
+    price: 3,
+    cells: shape('12', '.3'),
+    actions: [null, { type: 'wave', damage: 75, interval: 2 }, null],
+  }),
+  define({
+    letters: 'MINE',
+    meaning: '設置',
+    description:
+      '目の前に 30 フレーム残る罠を置く。空中の相手には当たらない。自分の MINE が残っている間は出ない',
+    kind: 'attack',
+    price: 3,
+    cells: shape('14', '23'),
+    actions: [null, null, { type: 'wave', damage: 80, interval: 0, life: 30 }, null],
   }),
   define({
     letters: 'GUARD',
@@ -146,6 +390,78 @@ export const WORDS: readonly Word[] = [
     price: 3,
     cells: shape('123', '.54'),
     actions: [null, guard, guard, guard, guard],
+  }),
+  define({
+    letters: 'DODGE',
+    meaning: '回避',
+    description: '短い間、投げも含めてどの攻撃にも当たらない',
+    kind: 'guard',
+    price: 2,
+    cells: shape('12.', '.34', '..5'),
+    actions: [null, dodge, dodge, dodge, null],
+  }),
+  define({
+    letters: 'PARRY',
+    meaning: 'パリィ',
+    description: '攻撃を無効にし、殴ってきた相手の動きを止める。投げは防げない',
+    kind: 'guard',
+    price: 3,
+    cells: shape('123', '..4', '..5'),
+    actions: [null, parry(0, 7), parry(0, 7), parry(0, 7), null],
+  }),
+  define({
+    letters: 'COUNTER',
+    meaning: '当て身',
+    description: '殴ってきた相手に大ダメージを返す。投げは防げず、何も来ないと隙が大きい',
+    kind: 'guard',
+    price: 3,
+    cells: shape('123', '..4', '765'),
+    actions: [null, parry(160), parry(160), parry(160), null, null, null],
+  }),
+  define({
+    letters: 'MIRROR',
+    meaning: '反射',
+    description: '弾をはね返す。弾でない攻撃は防げない',
+    kind: 'guard',
+    price: 2,
+    cells: shape('123', '654'),
+    actions: [null, reflect, reflect, reflect, reflect, null],
+  }),
+  define({
+    letters: 'ARMOR',
+    meaning: '受け止め',
+    description: 'しばらくの間、1 回だけ攻撃を受けても止まらない。受けるダメージは半分',
+    kind: 'guard',
+    price: 3,
+    cells: shape('123', '.54'),
+    actions: [null, { type: 'armor', hits: 1, time: 14 }, null, null, null],
+  }),
+  define({
+    letters: 'FOCUS',
+    meaning: '溜め',
+    description: '次の攻撃の威力を 1.5 倍にする。攻撃を受けると失う',
+    kind: 'support',
+    price: 2,
+    cells: shape('12.', '.34', '..5'),
+    actions: [null, null, null, null, { type: 'charge' }],
+  }),
+  define({
+    letters: 'FAKE',
+    meaning: 'フェイント',
+    description: '攻撃に見せかけて、相手の READ を誘う。同じ攻撃を続けた扱いにもならなくなる',
+    kind: 'support',
+    price: 1,
+    cells: shape('12', '43'),
+    actions: [null, null, null, { type: 'feint' }],
+  }),
+  define({
+    letters: 'REST',
+    meaning: '立て直し',
+    description: 'ガードを全回復する',
+    kind: 'support',
+    price: 1,
+    cells: shape('1234'),
+    actions: [null, null, null, { type: 'recharge' }],
   }),
   define({
     letters: 'AIR',
@@ -173,6 +489,78 @@ export const WORDS: readonly Word[] = [
     price: 1,
     cells: shape('12', '43'),
     actions: [null, null, null, condition('enemyGuardBroken')],
+  }),
+  define({
+    letters: 'NEAR',
+    meaning: '近距離判断',
+    description: `相手が ${NEAR_DISTANCE} マス以内にいなければ、次の名辞を飛ばす`,
+    kind: 'condition',
+    price: 1,
+    cells: shape('..4', '123'),
+    actions: [null, null, null, condition('enemyNear')],
+  }),
+  define({
+    letters: 'FAR',
+    meaning: '遠距離判断',
+    description: `相手が ${FAR_DISTANCE} マス以上離れていなければ、次の名辞を飛ばす`,
+    kind: 'condition',
+    price: 1,
+    cells: shape('123'),
+    actions: [null, null, condition('enemyFar')],
+  }),
+  define({
+    letters: 'HIT',
+    meaning: 'ヒット確認',
+    description: '自分が最後に出した攻撃が当たっていなければ、次の名辞を飛ばす',
+    kind: 'condition',
+    price: 1,
+    cells: shape('12', '.3'),
+    actions: [null, null, condition('selfLanded')],
+  }),
+  define({
+    letters: 'WHIFF',
+    meaning: '隙の確認',
+    description: '相手が攻撃の後の硬直中でなければ、次の名辞を飛ばす',
+    kind: 'condition',
+    price: 1,
+    cells: shape('123', '.54'),
+    actions: [null, null, null, null, condition('enemyRecovering')],
+  }),
+  define({
+    letters: 'BLOCK',
+    meaning: 'ガード読み',
+    description: '相手がガードしていなければ、次の名辞を飛ばす',
+    kind: 'condition',
+    price: 1,
+    cells: shape('1..', '234', '..5'),
+    actions: [null, null, null, null, condition('enemyGuarding')],
+  }),
+  define({
+    letters: 'BALL',
+    meaning: '弾読み',
+    description: '相手の弾がなければ、次の名辞を飛ばす',
+    kind: 'condition',
+    price: 1,
+    cells: shape('1234'),
+    actions: [null, null, null, condition('enemyShooting')],
+  }),
+  define({
+    letters: 'CORNER',
+    meaning: '壁際判断',
+    description: '相手が壁から 1 マス以内にいなければ、次の名辞を飛ばす',
+    kind: 'condition',
+    price: 1,
+    cells: shape('123', '654'),
+    actions: [null, null, null, null, null, condition('enemyCornered')],
+  }),
+  define({
+    letters: 'LOSE',
+    meaning: '劣勢判断',
+    description: '残り体力の割合で負けていなければ、次の名辞を飛ばす',
+    kind: 'condition',
+    price: 1,
+    cells: shape('12', '43'),
+    actions: [null, null, null, condition('selfBehind')],
   }),
 ]
 

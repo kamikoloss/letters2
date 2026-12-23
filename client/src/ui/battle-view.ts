@@ -27,7 +27,15 @@ interface BattleOptions {
 function getEventText(event: BattleEvent): string | null {
   switch (event.type) {
     case 'hit':
-      return `-${event.amount}`
+      return `${event.isThrow ? '投げ ' : event.isCrumple ? 'くずれ ' : ''}-${event.amount}`
+    case 'armor':
+      return `受け止め -${event.amount}`
+    case 'parry':
+      return '受け流し'
+    case 'reflect':
+      return '反射'
+    case 'wallHit':
+      return '壁に激突'
     case 'guard':
       return 'ガード'
     case 'guardBreak':
@@ -153,6 +161,10 @@ export function playBattle(
       shark.style.setProperty('--y', fighter.air > 0 ? '1' : '0')
       shark.style.setProperty('--dir', String(fighter.facing))
       shark.classList.toggle('stunned', fighter.stun > 0)
+      shark.classList.toggle('dodging', fighter.isDodging)
+      shark.classList.toggle('armored', fighter.armor > 0)
+      shark.classList.toggle('parrying', fighter.parry !== null || fighter.reflectStep !== null)
+      shark.classList.toggle('charged', fighter.isCharged)
       shark.classList.toggle('guarding', fighter.isGuarding && fighter.guard > 0)
 
       // 実行中の名辞と文字を光らせる
@@ -194,13 +206,14 @@ export function playBattle(
         el.remove()
         waveEls.delete(id)
       }
-      for (const { id, x, dir } of battle.waves) {
+      for (const { id, x, dir, interval } of battle.waves) {
         let el = waveEls.get(id)
         if (!el) {
-          el = h('div', { class: 'wave' })
+          el = h('div')
           waveEls.set(id, el)
           field.append(el)
         }
+        el.className = interval === 0 ? 'wave mine' : interval > 1 ? 'wave orb' : 'wave'
         el.style.setProperty('--x', String(x))
         el.style.setProperty('--dir', String(dir))
       }

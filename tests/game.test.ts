@@ -157,10 +157,13 @@ describe('戦闘', () => {
         x: fighters[0].x + 1,
         prevX: 0,
         dir: -1,
+        interval: 1,
+        age: 0,
+        life: Infinity,
         damage: 10,
         step: 0,
         isWeak: false,
-        isNullified: false,
+        passReason: null,
       })
     attack()
     expect(run(battle, 1)).toContainEqual({ type: 'guard', side: 0, step: 0 })
@@ -187,6 +190,137 @@ describe('戦闘', () => {
     expect(run(battle, 4)).toContainEqual({ type: 'condition', side: 0, ok: false })
     const reading = start(['read', 'go'], ['go', 'punch'], [2, 7])
     expect(run(reading, 4)).toContainEqual({ type: 'condition', side: 0, ok: true })
+  })
+  it('インパクトは攻撃を受け止めて打ち返し, 投げには負け, 3 回目の攻撃は受け止められない', () => {
+    const punch = start(['impact'], ['punch'])
+    const events = run(punch, 4)
+    expect(events).toContainEqual({ type: 'armor', side: 0, step: 0, amount: 58 })
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'hit', side: 1, amount: 100, isCrumple: true }),
+    )
+    expect(punch.fighters[1].stun).toBeGreaterThan(punch.fighters[1].invincible)
+    const grab = start(['impact'], ['grab'])
+    run(grab, 6)
+    expect([lost(grab, 0), lost(grab, 1)]).toEqual([105, 0])
+    const combo = start(['impact'], ['combo'])
+    run(combo, 4)
+    expect([lost(combo, 0), lost(combo, 1)]).toEqual([33 + 33 + 65, 100])
+  })
+  it('インパクトで壁にぶつけると, 攻撃中でなくても大きくのけぞる', () => {
+    const battle = start(['impact'], ['open'], [FIELD_WIDTH - 4, FIELD_WIDTH - 2])
+    expect(run(battle, 4)).toContainEqual({ type: 'wallHit', side: 1 })
+    expect(battle.fighters[1].stun).toBe(10)
+  })
+  it('投げはガードもパリィも無視し, 空中の相手には当たらない', () => {
+    for (const id of ['guard', 'parry', 'counter']) {
+      const battle = start([id], ['grab'])
+      run(battle, 3)
+      expect(lost(battle, 0)).toBe(105)
+    }
+    const jump = start(['jump'], ['grab'])
+    run(jump, 3)
+    expect(lost(jump, 0)).toBe(0)
+  })
+  it('ガード崩しは 1 回でガードを切り, 連打は 2 回で切って 3 回目が当たる', () => {
+    const smash = start(['guard'], ['smash'])
+    expect(run(smash, 4)).toContainEqual({ type: 'guardBreak', side: 0, step: 0 })
+    const combo = start(['guard'], ['combo'])
+    run(combo, 4)
+    expect(lost(combo, 0)).toBe(65)
+  })
+  it('連打は 1 回当たると残りを出さず, 同じ名辞の中では弱くならない', () => {
+    const events = run(start(['combo'], ['open']), 5)
+    expect(events.filter(({ type }) => type === 'attack')).toHaveLength(1)
+  })
+  it('パリィは殴った相手を止め, 当て身は反撃する', () => {
+    const parry = start(['parry'], ['jab'])
+    run(parry, 2)
+    expect(lost(parry, 0)).toBe(0)
+    expect(parry.fighters[1].stun).toBe(7)
+    const counter = start(['counter'], ['jab'])
+    run(counter, 2)
+    expect([lost(counter, 0), lost(counter, 1)]).toEqual([0, 160])
+  })
+  it('反射した波動は相手に当たり, 自分の攻撃として数える', () => {
+    const battle = start(['mirror'], ['wave'], [2, 4])
+    const events = run(battle, 7)
+    expect(events).toContainEqual({ type: 'reflect', side: 0 })
+    expect([lost(battle, 0), lost(battle, 1)]).toEqual([0, 65])
+  })
+  it('差し返しは, 攻撃中の相手にだけ大ダメージになる', () => {
+    const attacking = start(['punish'], ['laser'])
+    run(attacking, 3)
+    expect(lost(attacking, 1)).toBe(150)
+    const waiting = start(['punish'], ['open'])
+    run(waiting, 3)
+    expect(lost(waiting, 1)).toBe(45)
+  })
+  it('無敵昇竜は, 同時に出た攻撃に一方的に勝つ', () => {
+    const battle = start(['dragon'], ['jab'])
+    run(battle, 2)
+    expect([lost(battle, 0), lost(battle, 1)]).toEqual([0, 100])
+  })
+  it('回避と前転は攻撃をすり抜ける', () => {
+    const dodge = start(['dodge'], ['grab'])
+    expect(run(dodge, 3)).toContainEqual({ type: 'miss', side: 1, step: 0, reason: 'dodge' })
+    const roll = start(['roll'], ['jab'])
+    run(roll, 2)
+    expect(lost(roll, 0)).toBe(0)
+    expect(roll.fighters[0]).toMatchObject({ x: 6, facing: -1, air: 0 })
+  })
+  it('入れ替え投げは位置を入れ替え, 引き寄せは手前で止まる', () => {
+    const swap = start(['switch'], ['open'], [0, 1])
+    run(swap, 2)
+    expect(swap.fighters.map(({ x, facing }) => [x, facing])).toEqual([
+      [1, -1],
+      [0, 1],
+    ])
+    const hook = start(['hook'], ['open'], [2, 6])
+    run(hook, 3)
+    expect(hook.fighters[1].x).toBe(4)
+    const close = start(['hook'], ['open'], [2, 4])
+    run(close, 3)
+    expect(close.fighters[1].x).toBe(3)
+  })
+  it('設置した罠は動かずに残り, 時間で消える', () => {
+    const battle = start(['mine'], ['open'], [2, 7])
+    run(battle, 10)
+    expect(battle.waves.map(({ x }) => x)).toEqual([3])
+    expect(run(battle, 24)).toContainEqual({ type: 'miss', side: 0, step: 0, reason: 'expired' })
+  })
+  it('溜めると次の攻撃だけ強くなり, フェイントを挟むと連続にならない', () => {
+    const focus = start(['focus', 'jab'], ['open'])
+    run(focus, 7)
+    expect(lost(focus, 1)).toBe(105)
+    const amounts = (ids: string[]) =>
+      run(start(ids, ['open'], [4, 5]), 14).flatMap((e) => (e.type === 'hit' ? [e.isWeak] : []))
+    expect(amounts(['kick'])).toContain(true)
+    expect(amounts(['kick', 'fake'])).not.toContain(true)
+  })
+  it('立て直しは, 切れたガードを戻す', () => {
+    const battle = start(['rest'], ['open'], [2, 7])
+    Object.assign(battle.fighters[0], { guard: 0, guardRecovery: 40 })
+    run(battle, 4)
+    expect(battle.fighters[0].guard).toBe(2)
+  })
+  it.each([
+    ['near', ['open'], [4, 6], true],
+    ['near', ['open'], [4, 7], false],
+    ['far', ['open'], [3, 7], true],
+    ['far', ['open'], [4, 7], false],
+    ['hit', ['open'], [4, 7], false],
+    ['whiff', ['open'], [2, 9], false],
+    ['whiff', ['go', 'jab'], [2, 9], true],
+    ['block', ['guard'], [2, 7], true],
+    ['ball', ['wave'], [0, 9], true],
+    ['ball', ['punch'], [0, 9], false],
+    ['corner', ['open'], [4, 8], true],
+    ['corner', ['open'], [4, 7], false],
+    ['lose', ['open'], [4, 7], false],
+  ] as [string, string[], [number, number], boolean][])('%s の判断: 相手 %j, 位置 %j', (id, enemy, x, ok) => {
+    const length = id.length
+    const events = run(start([id], enemy, x), length)
+    expect(events).toContainEqual({ type: 'condition', side: 0, ok })
   })
   it('同じマスには入れず, 前ジャンプなら跳び越せる', () => {
     const walk = start(['go'], ['go'], [3, 5])
@@ -228,7 +362,10 @@ describe('戦闘', () => {
       while (!battle.result) {
         const events = battle.step()
         for (const side of [0, 1] as const) {
-          const isHit = events.some((e) => e.side === side && ['hit', 'guard', 'guardBreak'].includes(e.type))
+          const isHit = events.some(
+            (e) =>
+              e.side === side && ['hit', 'guard', 'guardBreak', 'armor', 'parry', 'reflect'].includes(e.type),
+          )
           const isOverlapping = battle.boxes.some(
             (a) =>
               a.kind === 'hurt' &&
@@ -243,7 +380,7 @@ describe('戦闘', () => {
   it('左右を入れ替えると結果も逆になり, 位置は常に正しい', () => {
     const rng = createRng(1)
     const flip = { win: 'lose', lose: 'win', draw: 'draw' } as const
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 120; i++) {
       const a = createBotBoard(1 + (i % 7), rng)
       const b = createBotBoard(1 + (i % 7), rng)
       expect(new Battle(a, a).finish()).toBe('draw')

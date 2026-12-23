@@ -1,6 +1,6 @@
 import type { PlacedPiece } from './board'
 import { buildProgram, getMaxHp, type Step } from './program'
-import type { Action, Condition } from './words'
+import { FAR_DISTANCE, NEAR_DISTANCE, type Action, type Condition, type Melee } from './words'
 
 /** フィールドの横幅 (マス) */
 export const FIELD_WIDTH = 10
@@ -15,6 +15,13 @@ const STUN = 3
 const INVINCIBLE = 6
 /** 直前と同じ攻撃を続けて出したときの威力の倍率. 1 つの技の連発だけで勝てないようにする */
 const REPEAT_RATE = 0.5
+/** 溜めた後の攻撃の威力の倍率 */
+const CHARGE_RATE = 1.5
+/** 攻撃を受け止めたときに受けるダメージの倍率 */
+const ARMOR_RATE = 0.5
+/** 大きくのけぞっている時間と, その間の無敵時間. 無敵が先に切れるので追撃できる */
+const CRUMPLE_STUN = 10
+const CRUMPLE_INVINCIBLE = 4
 const START_X = [2, FIELD_WIDTH - 3] as const
 
 export type Side = 0 | 1
@@ -35,10 +42,23 @@ export interface Fighter {
   guard: number
   guardRecovery: number
   isGuarding: boolean
+  isDodging: boolean
+  /** 攻撃を受け止められる残り回数と残り時間 */
+  armor: number
+  armorTime: number
+  /** パリィか当て身の動作中なら, その内容 */
+  parry: ParryAction | null
+  /** 反射の動作中なら, その名辞の番号 */
+  reflectStep: number | null
+  isCharged: boolean
   /** 次に実行する文字 */
   cursor: { step: number; letter: number }
   /** 最後に出した攻撃の名辞 */
   lastAttack: string | null
+  /** 最後に出した攻撃の威力の倍率と, 連続で弱くなっているか */
+  power: Power
+  /** 最後に出した攻撃が当たった */
+  hasLanded: boolean
   /** このフレームに実行した文字 */
   executed: { step: number; letter: number }[]
 }
@@ -49,12 +69,17 @@ export interface Wave {
   x: number
   prevX: number
   dir: 1 | -1
+  /** 何フレームに 1 マス進むか. 0 なら動かない */
+  interval: number
+  age: number
+  /** 消えるまでの時間 */
+  life: number
   damage: number
   /** 出した名辞の, プログラムでの番号 */
   step: number
   isWeak: boolean
-  /** 無敵の相手を通り抜けた */
-  isNullified: boolean
+  /** 相手を通り抜けたときの理由 */
+  passReason: 'invincible' | 'dodge' | null
 }
 
 /** 当たり判定の 1 マス分. y は 0 が地上, 1 が空中 */
@@ -66,13 +91,31 @@ export interface Box {
   y: 0 | 1
 }
 
-/** 攻撃が外れた理由. waveLeft は, 自分の波動が残っていて次を出せなかったとき */
-export type MissReason = 'range' | 'air' | 'invincible' | 'waveLeft'
+/**
+ * 攻撃が外れた理由
+ *
+ * waveLeft は自分の同じ弾が残っていて次を出せなかったとき, expired は設置した弾が時間で消えたとき
+ */
+export type MissReason =
+  'range' | 'air' | 'invincible' | 'dodge' | 'waveLeft' | 'expired' | 'parry' | 'reflect'
 
 /** step は攻撃した側の名辞の, プログラムでの番号 */
 export type BattleEvent =
   // side は攻撃を受けた側
-  | { type: 'hit'; side: Side; step: number; amount: number; isWeak: boolean }
+  | {
+      type: 'hit'
+      side: Side
+      step: number
+      amount: number
+      isWeak: boolean
+      isThrow: boolean
+      isCrumple: boolean
+    }
+  | { type: 'armor'; side: Side; step: number; amount: number }
+  // side は防いだ側. 攻撃した側には miss も起きる
+  | { type: 'parry' | 'reflect'; side: Side }
+  /** 壁にぶつかって大きくのけぞった */
+  | { type: 'wallHit'; side: Side }
   | { type: 'guard' | 'guardBreak'; side: Side; step: number }
   // side は攻撃した側
   | { type: 'attack'; side: Side; step: number }
@@ -83,21 +126,31 @@ export type BattleEvent =
   | { type: 'condition'; side: Side; ok: boolean }
 
 /** 実行中の動作. どの名辞によるものかを添える */
-type ActiveAction = Action & { step: number; isWeak: boolean }
+type ActiveAction = Action & { step: number }
 type MoveAction = Extract<ActiveAction, { type: 'move' | 'jump' }>
 type MeleeAction = Extract<ActiveAction, { type: 'melee' }>
+type ParryAction = Extract<ActiveAction, { type: 'parry' }>
+
+interface Power {
+  rate: number
+  isWeak: boolean
+}
 
 interface Hit {
   target: Side
   damage: number
   dir: 1 | -1
-  isMelee: boolean
+  /** 弾でない攻撃なら, その性質 */
+  melee: Melee | null
   step: number
   isWeak: boolean
+  isCrumple: boolean
 }
 
 const SIDES = [0, 1] as const
 const other = (side: Side): Side => (side === 0 ? 1 : 0)
+/** 殴った相手に返す攻撃の性質. 距離は動かさない */
+const COUNTER_MELEE: Melee = { type: 'melee', range: 0, damage: 0, push: 0 }
 const isInField = (x: number) => x >= 0 && x < FIELD_WIDTH
 
 function createFighter(board: readonly PlacedPiece[], side: Side): Fighter {
@@ -114,8 +167,16 @@ function createFighter(board: readonly PlacedPiece[], side: Side): Fighter {
     guard: MAX_GUARD,
     guardRecovery: 0,
     isGuarding: false,
+    isDodging: false,
+    armor: 0,
+    armorTime: 0,
+    parry: null,
+    reflectStep: null,
+    isCharged: false,
     cursor: { step: 0, letter: 0 },
     lastAttack: null,
+    power: { rate: 1, isWeak: false },
+    hasLanded: false,
     executed: [],
   }
 }
@@ -150,19 +211,23 @@ export class Battle {
 
     this.fighters.forEach(tickTimers)
     // 条件は, 両者が動く前の状態で判断する
-    const checks = SIDES.map((side) => this.observe(other(side)))
+    const checks = SIDES.map((side) => this.observe(side))
+    // 差し返しなどの判定に使う. 条件と同じく, 両者が動く前の状態で決める
+    const isExecutingAttack = this.fighters.map(({ program, cursor }) => {
+      return cursor.letter > 0 && program[cursor.step].word.kind === 'attack'
+    })
     const actions = SIDES.map((side) => this.advance(side, checks[side], events))
     const prevX = this.fighters.map(({ x }) => x)
 
     this.move(actions)
     SIDES.forEach((side) => {
-      this.fighters[side].isGuarding = actions[side].some(({ type }) => type === 'guard')
+      setStance(this.fighters[side], actions[side])
     })
     this.updateWaves(actions, events)
     this.boxes = []
     this.addHurtBoxes()
-    const meleeHits = this.getMeleeHits(actions, events)
-    this.applyHits([...meleeHits, ...this.getWaveHits(prevX)], events)
+    const meleeHits = this.getMeleeHits(actions, isExecutingAttack, events)
+    this.applyHits([...meleeHits, ...this.getWaveHits(prevX, events)], events)
     // 空中で攻撃すると, 判定がすべて終わってから着地する
     SIDES.forEach((side) => {
       if (actions[side].some(({ type }) => type === 'melee')) this.fighters[side].air = 0
@@ -171,18 +236,28 @@ export class Battle {
     return events
   }
 
-  /** side の状態を, 条件の判断に使う形で返す */
+  /** 条件の判断に使う, side から見た状況を返す */
   private observe(side: Side): Record<Condition, boolean> {
-    const { air, guard, program, cursor } = this.fighters[side]
-    const step = program[cursor.step]
-    const isAttacking =
-      cursor.letter > 0 &&
-      step?.word.kind === 'attack' &&
-      step.word.actions.slice(cursor.letter).some((action) => action !== null)
+    const self = this.fighters[side]
+    const enemy = this.fighters[other(side)]
+    const { cursor } = enemy
+    const word = cursor.letter > 0 ? enemy.program[cursor.step].word : null
+    const isPending = word?.actions.slice(cursor.letter).some((action) => action !== null) ?? false
+    const isFeint = word?.actions.some((action) => action?.type === 'feint') ?? false
+    const isShooting = this.waves.some((wave) => wave.side !== side)
+    const distance = Math.abs(self.x - enemy.x)
     return {
-      enemyAir: air > 0,
-      enemyAttacking: isAttacking || this.waves.some((wave) => wave.side === side),
-      enemyGuardBroken: guard === 0,
+      enemyAir: enemy.air > 0,
+      enemyAttacking: (isPending && (word?.kind === 'attack' || isFeint)) || isShooting,
+      enemyGuardBroken: enemy.guard === 0,
+      enemyNear: distance <= NEAR_DISTANCE,
+      enemyFar: distance >= FAR_DISTANCE,
+      enemyRecovering: word?.kind === 'attack' && !isPending,
+      enemyGuarding: enemy.isGuarding && enemy.guard > 0,
+      enemyShooting: isShooting,
+      enemyCornered: enemy.x <= 1 || enemy.x >= FIELD_WIDTH - 2,
+      selfLanded: self.hasLanded,
+      selfBehind: self.hp * enemy.maxHp < enemy.hp * self.maxHp,
     }
   }
 
@@ -208,19 +283,32 @@ export class Battle {
         const ok = checks[action.test]
         if (!ok) nextStep(fighter)
         events.push({ type: 'condition', side, ok })
-      } else if (action?.type === 'wave' && this.waves.some((wave) => wave.side === side)) {
-        // 自分の波動が残っている間は, 次の波動を出せない
+      } else if (action?.type === 'wave' && this.hasWave(side, word.id)) {
+        // 自分の同じ弾が残っている間は, 次を出せない
         events.push({ type: 'miss', side, step, reason: 'waveLeft' })
       } else if (action?.type === 'wave' || action?.type === 'melee') {
-        const isWeak = fighter.lastAttack === word.id
-        actions.push({ ...(isWeak ? weaken(action) : action), step, isWeak })
-        fighter.lastAttack = word.id
+        // 連打は, 1 回当たったら残りを出さない
+        const isFirst = word.actions.findIndex((a) => a?.type === action.type) === letter
+        if (isFirst) startAttack(fighter, word.id)
+        if (isFirst || !fighter.hasLanded) actions.push({ ...action, step })
+      } else if (action?.type === 'charge') {
+        fighter.isCharged = true
+      } else if (action?.type === 'feint') {
+        fighter.lastAttack = null
+      } else if (action?.type === 'recharge') {
+        fighter.guard = MAX_GUARD
+        fighter.guardRecovery = 0
       } else if (action) {
-        actions.push({ ...action, step, isWeak: false })
+        actions.push({ ...action, step })
       }
       if (frames[letter] === 1) break
     }
     return actions
+  }
+
+  private hasWave(side: Side, wordId: string): boolean {
+    const { program } = this.fighters[side]
+    return this.waves.some((wave) => wave.side === side && program[wave.step].word.id === wordId)
   }
 
   private move(actions: ActiveAction[][]): void {
@@ -246,6 +334,11 @@ export class Battle {
         if (move?.type === 'jump') this.fighters[side].air = move.air
       })
     }
+    this.faceEachOther()
+  }
+
+  private faceEachOther(): void {
+    const [a, b] = this.fighters
     a.facing = a.x < b.x ? 1 : -1
     b.facing = a.x < b.x ? -1 : 1
   }
@@ -253,10 +346,11 @@ export class Battle {
   private updateWaves(actions: ActiveAction[][], events: BattleEvent[]): void {
     for (const wave of this.waves) {
       wave.prevX = wave.x
-      wave.x += wave.dir
+      wave.age++
+      if (wave.interval > 0 && wave.age % wave.interval === 0) wave.x += wave.dir
     }
     for (const side of SIDES) {
-      const { x, facing } = this.fighters[side]
+      const { x, facing, power } = this.fighters[side]
       for (const action of actions[side]) {
         if (action.type !== 'wave') continue
         const start = x + facing
@@ -266,10 +360,13 @@ export class Battle {
           x: start,
           prevX: start,
           dir: facing,
-          damage: action.damage,
+          interval: action.interval,
+          age: 0,
+          life: action.life ?? Infinity,
+          damage: Math.round(action.damage * power.rate),
           step: action.step,
-          isWeak: action.isWeak,
-          isNullified: false,
+          isWeak: power.isWeak,
+          passReason: null,
         })
         this.fighters[side].air = 0
         events.push({ type: 'attack', side, step: action.step })
@@ -290,9 +387,10 @@ export class Battle {
     }
     this.waves = this.waves.filter((wave) => {
       if (clashed.has(wave)) return false
-      if (isInField(wave.x)) return true
+      const isExpired = wave.age >= wave.life
+      if (isInField(wave.x) && !isExpired) return true
       // 地上の相手は通り抜けられないので, 無敵でなければ跳んでかわされている
-      const reason = wave.isNullified ? 'invincible' : 'air'
+      const reason = wave.passReason ?? (isExpired ? 'expired' : 'air')
       events.push({ type: 'miss', side: wave.side, step: wave.step, reason })
       return false
     })
@@ -313,34 +411,49 @@ export class Battle {
     }
   }
 
-  private getMeleeHits(actions: ActiveAction[][], events: BattleEvent[]): Hit[] {
+  private getMeleeHits(
+    actions: ActiveAction[][],
+    isExecutingAttack: boolean[],
+    events: BattleEvent[],
+  ): Hit[] {
     const hits: Hit[] = []
     for (const side of SIDES) {
       const self = this.fighters[side]
       const target = other(side)
       const enemy = this.fighters[target]
       for (const action of actions[side].filter((a): a is MeleeAction => a.type === 'melee')) {
-        const { step, isWeak } = action
+        const { step, airDamage = 0, punishDamage, isCrumple = false } = action
+        const { rate, isWeak } = self.power
         events.push({ type: 'attack', side, step })
         for (let i = 1; i <= action.range; i++) {
           const x = self.x + self.facing * i
           this.addBox({ kind: 'hit', side, x, y: 0 })
-          if (self.air > 0 || action.airDamage > 0) this.addBox({ kind: 'hit', side, x, y: 1 })
+          if (self.air > 0 || airDamage > 0) this.addBox({ kind: 'hit', side, x, y: 1 })
         }
         const isLow = self.air === 0 && enemy.air > 0
-        const damage = isLow ? action.airDamage : action.damage
+        const isPunish = isExecutingAttack[target]
+        const base = isLow ? airDamage : isPunish ? (punishDamage ?? action.damage) : action.damage
+        const damage = Math.round(base * rate)
         const isFar = Math.abs(enemy.x - self.x) > action.range
         if (isFar || damage === 0) {
           events.push({ type: 'miss', side, step, reason: isFar ? 'range' : 'air' })
           continue
         }
-        hits.push({ target, damage, dir: self.facing, isMelee: true, step, isWeak })
+        hits.push({
+          target,
+          damage,
+          dir: self.facing,
+          melee: action,
+          step,
+          isWeak,
+          isCrumple: isCrumple && isPunish,
+        })
       }
     }
     return hits
   }
 
-  private getWaveHits(prevX: number[]): Hit[] {
+  private getWaveHits(prevX: number[], events: BattleEvent[]): Hit[] {
     const hits: Hit[] = []
     this.waves = this.waves.filter((wave) => {
       const target = other(wave.side)
@@ -350,57 +463,142 @@ export class Battle {
       this.addBox({ kind: 'hit', side: wave.side, x: isPassing ? enemy.x : wave.x, y: 0 })
       if (enemy.air > 0 || (enemy.x !== wave.x && !isPassing)) return true
       if (enemy.invincible > 0) {
-        wave.isNullified = true
+        wave.passReason = enemy.isDodging ? 'dodge' : 'invincible'
+        return true
+      }
+      if (enemy.reflectStep !== null) {
+        this.reflect(wave, enemy.reflectStep, events)
         return true
       }
       const { damage, dir, step, isWeak } = wave
-      hits.push({ target, damage, dir, isMelee: false, step, isWeak })
+      hits.push({ target, damage, dir, melee: null, step, isWeak, isCrumple: false })
       return false
     })
     return hits
   }
 
-  private applyHits(hits: Hit[], events: BattleEvent[]): void {
-    const knockbacks: Hit[] = []
-    for (const hit of hits) {
-      const { target: side, damage, dir, step, isWeak } = hit
-      const fighter = this.fighters[side]
-      if (fighter.invincible > 0) {
-        events.push({ type: 'miss', side: other(side), step, reason: 'invincible' })
-        continue
-      }
-      if (fighter.isGuarding && fighter.guard > 0 && fighter.facing !== dir) {
-        fighter.guard--
-        if (fighter.guard === 0) fighter.guardRecovery = GUARD_RECOVERY
-        events.push({ type: fighter.guard === 0 ? 'guardBreak' : 'guard', side, step })
-        continue
-      }
-      fighter.hp = Math.max(0, fighter.hp - damage)
-      fighter.stun = STUN
-      fighter.invincible = INVINCIBLE
-      fighter.air = 0
-      fighter.isGuarding = false
-      // 実行中の名辞は中断して, 次の名辞に進む
-      const { cursor, program } = fighter
-      if (cursor.letter > 0) {
-        const { word } = program[cursor.step]
-        const isPending = word.actions.slice(cursor.letter).some((action) => action !== null)
-        if (word.kind === 'attack' && isPending) events.push({ type: 'interrupt', side, step: cursor.step })
-        nextStep(fighter)
-      }
-      knockbacks.push(hit)
-      events.push({ type: 'hit', side, step, amount: damage, isWeak })
-    }
+  /** 弾の持ち主と向きを変える. 設置された弾も, はね返すと進む */
+  private reflect(wave: Wave, step: number, events: BattleEvent[]): void {
+    events.push({ type: 'miss', side: wave.side, step: wave.step, reason: 'reflect' })
+    const side = other(wave.side)
+    Object.assign(wave, { side, step, dir: -wave.dir, prevX: wave.x, age: 0, life: Infinity })
+    Object.assign(wave, { interval: Math.max(1, wave.interval), isWeak: false, passReason: null })
+    events.push({ type: 'reflect', side }, { type: 'attack', side, step })
+  }
 
-    for (const { target, dir, isMelee } of knockbacks) {
-      const fighter = this.fighters[target]
-      const enemy = this.fighters[other(target)]
-      const to = fighter.x + dir
-      if (isInField(to)) {
-        if (to !== enemy.x) fighter.x = to
-      } else if (isMelee && isInField(enemy.x - dir)) {
+  private applyHits(hits: Hit[], events: BattleEvent[]): void {
+    const counters: Hit[] = []
+    const landed = hits.filter((hit) => this.applyHit(hit, counters, events))
+    // 当て身の反撃は, 同時に出た攻撃がすべて終わってから当てる
+    for (const counter of counters) {
+      const { x, air } = this.fighters[counter.target]
+      const side = other(counter.target)
+      this.addBox({ kind: 'hit', side, x, y: air > 0 ? 1 : 0 })
+      events.push({ type: 'attack', side, step: counter.step })
+      if (this.applyHit(counter, null, events)) landed.push(counter)
+    }
+    this.knockBack(landed, events)
+    if (landed.filter(({ melee }) => melee?.isSwap).length === 1) {
+      const [a, b] = this.fighters
+      ;[a.x, b.x] = [b.x, a.x]
+      this.faceEachOther()
+    }
+  }
+
+  /** 攻撃を 1 つ当てる. 防がれずに当たれば true を返す. counters が null なら, パリィでは防げない */
+  private applyHit(hit: Hit, counters: Hit[] | null, events: BattleEvent[]): boolean {
+    const { target: side, damage, dir, melee, step, isWeak, isCrumple } = hit
+    const isThrow = melee?.isThrow ?? false
+    const attacker = other(side)
+    const fighter = this.fighters[side]
+    const enemy = this.fighters[attacker]
+    if (fighter.invincible > 0) {
+      const reason = fighter.isDodging ? 'dodge' : 'invincible'
+      events.push({ type: 'miss', side: attacker, step, reason })
+      return false
+    }
+    if (fighter.parry && counters && !isThrow) {
+      const { parry } = fighter
+      events.push({ type: 'miss', side: attacker, step, reason: 'parry' }, { type: 'parry', side })
+      if (!melee) return false
+      if (parry.damage > 0) {
+        const base = { target: attacker, damage: parry.damage, step: parry.step, melee: COUNTER_MELEE }
+        counters.push({ ...base, dir: dir === 1 ? -1 : 1, isWeak: false, isCrumple: false })
+      } else {
+        interrupt(enemy)
+        enemy.stun = Math.max(enemy.stun, parry.stun)
+      }
+      return false
+    }
+    if (!isThrow && fighter.isGuarding && fighter.guard > 0 && fighter.facing !== dir) {
+      fighter.guard = Math.max(0, fighter.guard - (melee?.guardDamage ?? 1))
+      if (fighter.guard === 0) fighter.guardRecovery = GUARD_RECOVERY
+      events.push({ type: fighter.guard === 0 ? 'guardBreak' : 'guard', side, step })
+      return false
+    }
+    if (!isThrow && fighter.armor > 0) {
+      const amount = Math.round(damage * ARMOR_RATE)
+      fighter.armor--
+      fighter.hp = Math.max(0, fighter.hp - amount)
+      events.push({ type: 'armor', side, step, amount })
+      return false
+    }
+    const stun = isCrumple ? CRUMPLE_STUN : (melee?.stun ?? STUN)
+    fighter.hp = Math.max(0, fighter.hp - damage)
+    fighter.stun = Math.max(fighter.stun, stun)
+    fighter.invincible = isCrumple ? CRUMPLE_INVINCIBLE : Math.max(INVINCIBLE, stun + 1)
+    fighter.air = 0
+    fighter.isGuarding = false
+    fighter.armor = 0
+    fighter.isCharged = false
+    enemy.hasLanded = true
+    // 実行中の名辞は中断して, 次の名辞に進む
+    const { cursor, program } = fighter
+    if (cursor.letter > 0) {
+      const { word } = program[cursor.step]
+      const isPending = word.actions.slice(cursor.letter).some((action) => action !== null)
+      if (word.kind === 'attack' && isPending) events.push({ type: 'interrupt', side, step: cursor.step })
+    }
+    interrupt(fighter)
+    events.push({ type: 'hit', side, step, amount: damage, isWeak, isThrow, isCrumple })
+    return true
+  }
+
+  /** 当たった相手を動かす. 左右で差が出ないよう, 両者を 1 マスずつ同時に動かす */
+  private knockBack(hits: Hit[], events: BattleEvent[]): void {
+    const pushes = hits
+      .filter(({ melee }) => !melee?.isSwap)
+      .map((hit) => ({ ...hit, push: hit.melee?.push ?? 1 }))
+    const wallHits = new Set<Side>()
+    const max = Math.max(0, ...pushes.map(({ push }) => Math.abs(push)))
+    for (let i = 0; i < max; i++) {
+      const from = this.fighters.map(({ x }) => x)
+      const to = [...from]
+      const pushedBack: Hit[] = []
+      for (const hit of pushes) {
+        if (Math.abs(hit.push) <= i) continue
+        const { target, dir, push, melee } = hit
+        const x = to[target] + dir * Math.sign(push)
+        if (isInField(x)) {
+          to[target] = x
+          continue
+        }
+        if (melee?.isCrumple) {
+          if (!wallHits.has(target)) events.push({ type: 'wallHit', side: target })
+          wallHits.add(target)
+          this.fighters[target].stun = CRUMPLE_STUN
+          this.fighters[target].invincible = CRUMPLE_INVINCIBLE
+        }
+        if (i === 0 && melee) pushedBack.push(hit)
+      }
+      const isSwapped = to[0] === from[1] && to[1] === from[0]
+      const isBlocked = to[0] === to[1] || isSwapped
+      SIDES.forEach((side) => (this.fighters[side].x = isBlocked ? from[side] : to[side]))
+      for (const { target, dir } of pushedBack) {
         // 壁際では, 殴った側が押し戻される
-        enemy.x -= dir
+        const enemy = this.fighters[other(target)]
+        const x = enemy.x - dir
+        if (isInField(x) && x !== this.fighters[target].x) enemy.x = x
       }
     }
   }
@@ -420,16 +618,43 @@ export class Battle {
   }
 }
 
-function weaken<T extends Extract<Action, { type: 'melee' | 'wave' }>>(action: T): T {
-  const weakened = { ...action, damage: Math.round(action.damage * REPEAT_RATE) }
-  if (weakened.type === 'melee') weakened.airDamage = Math.round(weakened.airDamage * REPEAT_RATE)
-  return weakened
+/** このフレームの動作に合わせて, 攻撃を受けたときの構えを決める */
+function setStance(fighter: Fighter, actions: ActiveAction[]): void {
+  fighter.isGuarding = actions.some(({ type }) => type === 'guard')
+  fighter.isDodging = actions.some(
+    (action) => action.type === 'dodge' || ('isSafe' in action && action.isSafe),
+  )
+  if (fighter.isDodging) fighter.invincible = Math.max(fighter.invincible, 1)
+  fighter.parry = actions.find((action): action is ParryAction => action.type === 'parry') ?? null
+  fighter.reflectStep = actions.find(({ type }) => type === 'reflect')?.step ?? null
+  for (const action of actions) {
+    if (action.type !== 'armor') continue
+    fighter.armor = action.hits
+    fighter.armorTime = action.time
+  }
+}
+
+/** 攻撃を出し始める. 威力の倍率は, 1 つの名辞の間は変わらない */
+function startAttack(fighter: Fighter, wordId: string): void {
+  const isWeak = fighter.lastAttack === wordId
+  const rate = (isWeak ? REPEAT_RATE : 1) * (fighter.isCharged ? CHARGE_RATE : 1)
+  fighter.power = { rate, isWeak }
+  fighter.lastAttack = wordId
+  fighter.isCharged = false
+  fighter.hasLanded = false
+}
+
+/** 実行中の名辞を中断して, 次の名辞に進む */
+function interrupt(fighter: Fighter): void {
+  if (fighter.cursor.letter > 0) nextStep(fighter)
 }
 
 function tickTimers(fighter: Fighter): void {
   fighter.air = Math.max(0, fighter.air - 1)
   fighter.stun = Math.max(0, fighter.stun - 1)
   fighter.invincible = Math.max(0, fighter.invincible - 1)
+  fighter.armorTime = Math.max(0, fighter.armorTime - 1)
+  if (fighter.armorTime === 0) fighter.armor = 0
   if (fighter.guardRecovery > 0 && --fighter.guardRecovery === 0) fighter.guard = MAX_GUARD
 }
 
