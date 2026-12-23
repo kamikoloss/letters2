@@ -54,9 +54,7 @@ body {
 
 h1,
 h2,
-p,
-dl,
-dd {
+p {
   margin: 0;
 }
 
@@ -301,28 +299,107 @@ header {
   gap: 0.3125rem;
 }
 
-.stats div {
+.stats p {
   display: flex;
-  flex: 1;
-  align-items: baseline;
-  justify-content: space-between;
+  flex: auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
   padding: 1px 0.4375rem;
   border-radius: 0.5625rem;
   background: var(--panel);
+  font-size: 0.9375rem;
+  font-weight: 800;
   white-space: nowrap;
 }
 
-dt {
+.stats small {
   font-size: 0.6875rem;
+  font-weight: 400;
 }
 
-dd {
-  font-size: 0.9375rem;
-  font-weight: 800;
-}
-
-.stats .coins {
+.stats .wallet {
   background: var(--gold);
+}
+
+/* 勝利数とライフのメーター, コイン ------------------------------------ */
+
+.gauge {
+  display: inline-flex;
+  gap: 0.125rem;
+}
+
+.gauge i {
+  width: 1em;
+  height: 1em;
+  background: rgb(53 73 111 / 25%);
+  mask: var(--icon) center / contain no-repeat;
+}
+
+.gauge .on {
+  background: var(--on);
+}
+
+.gauge.star {
+  --icon: url('/images/icon_star.svg');
+  --on: #e59a00;
+}
+
+.gauge.heart {
+  --icon: url('/images/icon_heart.svg');
+  --on: var(--coral);
+}
+
+.coins {
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.coins img {
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.1875em;
+  vertical-align: -0.2em;
+}
+
+/* 結果画面. 今の戦闘で変わった 1 つを動かして見せる */
+.score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 1.25rem;
+  margin-bottom: 0.5rem;
+  font-size: 1.625rem;
+  line-height: 1.2;
+}
+
+.star .changed {
+  animation: gain 0.7s 0.2s ease-out backwards;
+}
+
+.heart .changed {
+  animation: lose 0.9s 0.2s ease-in backwards;
+}
+
+@keyframes gain {
+  from {
+    background: rgb(53 73 111 / 25%);
+    scale: 0.6;
+  }
+  50% {
+    background: var(--on);
+    scale: 1.6;
+  }
+}
+
+@keyframes lose {
+  from {
+    background: var(--on);
+  }
+  50% {
+    background: var(--on);
+    scale: 1.4;
+  }
 }
 
 .main {
@@ -964,11 +1041,8 @@ dialog .buttons {
     margin-right: 7.625rem;
   }
 
-  .stats div {
+  .stats p {
     padding: 1px 0.3125rem;
-  }
-
-  dd {
     font-size: 0.8125rem;
   }
 
@@ -1063,6 +1137,14 @@ dialog .buttons {
     font-size: 0.75rem;
   }
 
+  /* 高さが足りないので, 見出しの右に置く */
+  .score {
+    position: absolute;
+    top: 1.625rem;
+    right: 1.25rem;
+    font-size: 1.125rem;
+  }
+
   .battle {
     grid-template-rows: auto auto 1fr auto;
     align-content: stretch;
@@ -1153,6 +1235,10 @@ dialog .buttons {
 
   .popup {
     animation: hold 0.8s steps(1) forwards;
+  }
+
+  .gauge .changed {
+    animation: none;
   }
 
   @keyframes hold {

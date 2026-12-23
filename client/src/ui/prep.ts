@@ -2,9 +2,7 @@ import { checkPlacement, getCells, type Piece } from '../../../game/board'
 import { buildProgram, countFrames, getMaxHp } from '../../../game/program'
 import {
   BENCH_SIZE,
-  MAX_LIVES,
   REROLL_COST,
-  WINS_TO_CLEAR,
   buy,
   canBuy,
   findPiece,
@@ -19,6 +17,7 @@ import { saveRun } from '../storage'
 import { getWord } from '../../../game/words'
 import { h } from './dom'
 import { isDragging, makeDraggable, type Drop } from './drag'
+import { createCoins, createLives, createWins } from './icons'
 import { createBoardEl, createFrameMeter, createPieceEl } from './piece'
 
 interface PrepHandlers {
@@ -112,7 +111,7 @@ export function showPrep(
         'aria-label': `${word.letters} ${word.price} コイン`,
       },
       h('span', { class: 'fit' }, createPieceEl({ wordId, rot: 0 })),
-      h('span', { class: 'price' }, String(word.price)),
+      h('span', { class: 'price' }, createCoins(word.price)),
     )
     makeDraggable(card, {
       piece: { uid: -1, wordId, rot: 0 },
@@ -140,7 +139,9 @@ export function showPrep(
       getBoardEl: () => boardEl,
       getBoard: () => run.board,
       onStart: () => {
-        root.querySelector('.sell')!.textContent = `ここで売る (+${getSellPrice(piece.wordId)})`
+        root
+          .querySelector('.sell')!
+          .replaceChildren('ここで売る ', createCoins(getSellPrice(piece.wordId), '+'))
         document.body.classList.add('can-sell')
       },
       onTap: () => {
@@ -186,8 +187,8 @@ export function showPrep(
     const program = buildProgram(run.board)
     const order = program.findIndex((step) => step.piece.uid === placed?.uid)
     const word = getWord(wordId)
-    const button = (label: string, onclick: () => void, disabled = false) =>
-      h('button', { type: 'button', onclick, disabled }, label)
+    const button = (label: string, onclick: () => void, disabled = false, coins?: HTMLElement) =>
+      h('button', { type: 'button', onclick, disabled }, label, coins ?? null)
     return h(
       'div',
       { class: 'info' },
@@ -208,9 +209,9 @@ export function showPrep(
               button('回す', rotateSelected),
               placed !== undefined &&
                 button('しまう', () => commit(move(run, piece.uid, 'bench'), '手持ちがいっぱいです')),
-              button(`売る (+${getSellPrice(wordId)})`, () => sellPiece(piece.uid)),
+              button('売る ', () => sellPiece(piece.uid), false, createCoins(getSellPrice(wordId), '+')),
             ]
-          : [button(`買う (${word.price})`, () => buyToBench(shopIndex), !canBuy(run, shopIndex))]),
+          : [button('買う ', () => buyToBench(shopIndex), !canBuy(run, shopIndex), createCoins(word.price))]),
       ),
     )
   }
@@ -251,12 +252,12 @@ export function showPrep(
           h('button', { type: 'button', onclick: onRestart }, '最初から'),
         ),
         h(
-          'dl',
+          'div',
           { class: 'stats' },
-          h('div', {}, h('dt', {}, 'ラウンド'), h('dd', {}, String(run.round))),
-          h('div', {}, h('dt', {}, '勝利'), h('dd', {}, `${run.wins}/${WINS_TO_CLEAR}`)),
-          h('div', {}, h('dt', {}, 'ライフ'), h('dd', {}, `${run.lives}/${MAX_LIVES}`)),
-          h('div', { class: 'coins' }, h('dt', {}, 'コイン'), h('dd', {}, String(run.coins))),
+          h('p', {}, h('small', {}, 'ラウンド'), String(run.round)),
+          h('p', {}, createWins(run)),
+          h('p', {}, createLives(run)),
+          h('p', { class: 'wallet' }, createCoins(run.coins)),
         ),
         h(
           'section',
@@ -288,7 +289,8 @@ export function showPrep(
                   commit(reroll(run, Math.random))
                 },
               },
-              `入れ替え (${REROLL_COST})`,
+              '入れ替え ',
+              createCoins(REROLL_COST),
             ),
           ),
           h('div', { class: 'shop' }, ...run.shop.map(shopCard)),

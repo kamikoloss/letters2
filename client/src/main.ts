@@ -15,6 +15,7 @@ import { fetchHistory, fetchOpponentBoard } from './api'
 import { playBattle } from './ui/battle-view'
 import { h, openDialog } from './ui/dom'
 import { showHistory } from './ui/history'
+import { createCoins, createLives, createWins } from './ui/icons'
 import { showPrep } from './ui/prep'
 import { createReport } from './ui/report'
 
@@ -64,14 +65,17 @@ async function startBattle() {
 
   await playBattle(root, { round, board, opponent, enemyImage: pick(ENEMY_IMAGES, Math.random) })
 
-  const score = `${run.wins} 勝、残りライフ ${run.lives}`
+  const score = h(
+    'div',
+    { class: 'score' },
+    createWins(run, result),
+    createLives(run, result),
+    status === 'playing' && createCoins(COINS_PER_ROUND, '+'),
+  )
   if (status === 'playing') {
     await openDialog(
       RESULT_TITLE[result],
-      [
-        h('p', {}, `${reason}。${score}。${COINS_PER_ROUND} コインを受け取りました。`),
-        ...createReport(analysis),
-      ],
+      [score, h('p', {}, `${reason}。`), ...createReport(analysis)],
       ['次へ'],
     )
     startPrep()
@@ -80,7 +84,7 @@ async function startBattle() {
   const title = status === 'clear' ? '海の覇者！' : 'ゲームオーバー'
   await openDialog(
     title,
-    [h('p', {}, `${reason}。ラウンド ${round} で終了。${score}。`), ...createReport(analysis)],
+    [score, h('p', {}, `${reason}。ラウンド ${round} で終了。`), ...createReport(analysis)],
     ['もう一度'],
   )
   restart()
@@ -104,7 +108,7 @@ function showHelp() {
     `攻撃を受けると動作が中断します。ガードは ${MAX_GUARD} 回防ぐと切れて、しばらく使えません。`,
     '同じ攻撃を続けて出すと、威力が半分になります。',
     `体力を 0 にすれば勝ち。${TIME_LIMIT} フレームで決着しなければ、残り体力の割合で判定します。`,
-    `${WINS_TO_CLEAR} 勝でクリア、${MAX_LIVES} 敗でゲームオーバーです。`,
+    `勝つと星が 1 つ埋まり、${WINS_TO_CLEAR} つでクリア。負けるとハートが 1 つ減り、${MAX_LIVES} つ失うとゲームオーバーです。`,
     '「回す」ボタンか R キーで回せます。',
   ]
   return openDialog('遊び方', [h('ul', {}, ...items.map((text) => h('li', {}, text)))], ['はじめる'])
