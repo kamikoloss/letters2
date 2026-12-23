@@ -53,5 +53,7 @@ export function openDialog(title: string, body: Node[], buttons: string[]): Prom
     })
     document.body.append(dialog)
     dialog.showModal()
+    // 下のボタンにフォーカスが移って, 長い本文が途中から表示されるのを防ぐ
+    dialog.scrollTop = 0
   })
 }

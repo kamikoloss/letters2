@@ -995,6 +995,10 @@ dialog ul {
   padding-left: 1.2em;
 }
 
+dialog li .meter {
+  margin-top: 0.25rem;
+}
+
 .report {
   margin-top: 0.5rem;
 }

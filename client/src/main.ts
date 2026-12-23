@@ -16,6 +16,7 @@ import { playBattle } from './ui/battle-view'
 import { h, openDialog } from './ui/dom'
 import { showHistory } from './ui/history'
 import { createCoins, createLives, createWins } from './ui/icons'
+import { createFrameMeter } from './ui/piece'
 import { showPrep } from './ui/prep'
 import { createReport } from './ui/report'
 
@@ -104,7 +105,14 @@ function showHelp() {
     '名辞を買って盤面に並べると、それがサメの行動プログラムになります。',
     '1 文字目の位置が上の段から、左から順に実行します。1 文字が 1 フレームです。',
     '名辞は 8 種類の文字だけでできています。同じ文字は 1 か所だけ重ねられます。重ねた文字は 1 回で済むので、動きが早くつながります。',
-    '紫の名辞は条件です。外れると次の名辞を飛ばします。',
+    h(
+      'span',
+      {},
+      '名辞を選ぶと、1 文字ごとの動きが出ます。実線の枠は動く前の準備、塗りつぶしは効果が出るところ、点線の枠は動いた後の隙です。薄い文字は、重ねて省略されるところです。',
+      createFrameMeter('jab'),
+    ),
+    '名辞の色は種類です。赤は攻撃、緑は移動、青は防御、茶は補助、紫は条件です。',
+    '条件が外れると、次の名辞を飛ばします。',
     '攻撃はガードや受け止めに弱く、ガードや受け止めは投げに弱く、投げは出の早い攻撃やジャンプに弱いです。',
     `攻撃を受けると動作が中断します。ガードは ${MAX_GUARD} 回防ぐと切れて、しばらく使えません。`,
     '同じ攻撃を続けて出すと、威力が半分になります。',
@@ -112,7 +120,7 @@ function showHelp() {
     `勝つと星が 1 つ埋まり、${WINS_TO_CLEAR} つでクリア。負けるとハートが 1 つ減り、${MAX_LIVES} つ失うとゲームオーバーです。`,
     '「回す」ボタンか R キーで回せます。',
   ]
-  return openDialog('遊び方', [h('ul', {}, ...items.map((text) => h('li', {}, text)))], ['はじめる'])
+  return openDialog('遊び方', [h('ul', {}, ...items.map((item) => h('li', {}, item)))], ['はじめる'])
 }
 
 if (new URLSearchParams(location.search).has('history')) {
