@@ -17,6 +17,8 @@ interface DragOptions {
   getBoard: () => readonly PlacedPiece[]
   /** ドラッグだけを禁止する (タップはできる) */
   disabled?: boolean
+  /** 盤面の外の zone で受け取れるか. 重ねている間の見た目に使う */
+  canDropZone: (zone: string) => boolean
   onTap: () => void
   onStart?: () => void
   onDrop: (drop: Drop) => void
@@ -66,7 +68,7 @@ export function makeTappable(el: HTMLElement, onTap: () => void): void {
 function startDrag(
   el: HTMLElement,
   down: PointerEvent,
-  { piece, getBoardEl, getBoard, disabled, onTap, onStart, onDrop }: DragOptions,
+  { piece, getBoardEl, getBoard, disabled, canDropZone, onTap, onStart, onDrop }: DragOptions,
 ): void {
   const abort = new AbortController()
   const grab = Number((down.target as Element).closest<HTMLElement>('.cell')?.dataset.index ?? 0)
@@ -74,7 +76,9 @@ function startDrag(
   let { rot } = piece
   let ghost: HTMLElement | null = null
   let marks: HTMLElement | null = null
-  let target: Drop | null = null
+  let target: Drop = { type: 'zone', zone: null }
+  /** いま反応させている置き先 */
+  let overEl: HTMLElement | null = null
   let [px, py] = [down.clientX, down.clientY]
 
   const cellSize = () => getBoardEl().clientWidth / BOARD_SIZE
@@ -84,6 +88,15 @@ function startDrag(
     ghost = createPieceEl({ ...piece, rot }, { class: 'ghost' })
     ghost.style.setProperty('--cell', `${cellSize()}px`)
     document.body.append(ghost)
+  }
+
+  /** 離したら入る場所を目立たせる. 入らないときは ok を false にする */
+  const setOver = (next: HTMLElement | null, ok = true) => {
+    if (overEl !== next) overEl?.classList.remove('drop-ok', 'drop-ng')
+    overEl = next
+    overEl?.classList.toggle('drop-ok', ok)
+    overEl?.classList.toggle('drop-ng', !ok)
+    ghost?.classList.toggle('over', next !== null)
   }
 
   const update = () => {
@@ -96,11 +109,16 @@ function startDrag(
     const cx = Math.floor((px - rect.left) / size)
     const cy = Math.floor((py - lift - rect.top) / size)
     marks.replaceChildren()
-    target = null
-    if (cx < 0 || cy < 0 || cx >= BOARD_SIZE || cy >= BOARD_SIZE) return
+    if (cx < 0 || cy < 0 || cx >= BOARD_SIZE || cy >= BOARD_SIZE) {
+      const zoneEl = document.elementFromPoint(px, py)?.closest<HTMLElement>('[data-zone]') ?? null
+      const zone = zoneEl?.dataset.zone ?? null
+      target = { type: 'zone', zone }
+      return setOver(zoneEl, zone !== null && canDropZone(zone))
+    }
     const placed = { ...piece, rot, x: cx - gx, y: cy - gy }
     const { ok, cells } = checkPlacement(getBoard(), placed)
     target = { type: 'board', x: placed.x, y: placed.y, rot }
+    setOver(getBoardEl(), ok)
     for (const { x, y, state } of cells) {
       if (state === 'out') continue
       const look = !ok && state === 'ok' ? 'blocked' : state
@@ -116,6 +134,7 @@ function startDrag(
 
   const end = () => {
     abort.abort()
+    setOver(null)
     ghost?.remove()
     marks?.remove()
     el.classList.remove('dragging')
@@ -144,12 +163,11 @@ function startDrag(
   on('pointerup', (e) => {
     if (e.pointerId !== down.pointerId) return
     const moved = ghost !== null
+    ;[px, py] = [e.clientX, e.clientY]
+    update()
     end()
     if (!moved) return onTap()
-    const zone =
-      document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-zone]')?.dataset.zone ??
-      null
-    onDrop(target ?? { type: 'zone', zone })
+    onDrop(target)
   })
   on('pointercancel', (e) => {
     if (e.pointerId !== down.pointerId) return

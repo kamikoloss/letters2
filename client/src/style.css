@@ -249,6 +249,10 @@ header {
   pointer-events: none;
 }
 
+.ghost.over {
+  opacity: 0.5;
+}
+
 .ghost .cell {
   pointer-events: none;
 }
@@ -260,7 +264,7 @@ header {
 }
 
 .mark.ok {
-  background: rgb(42 138 88 / 55%);
+  background: rgb(42 138 88 / 80%);
 }
 .mark.blocked {
   background: rgb(53 73 111 / 30%);
@@ -270,6 +274,13 @@ header {
 }
 .mark.cross {
   background: var(--gold);
+}
+
+.board.drop-ok {
+  box-shadow: 0 0 0 0.375rem var(--move);
+}
+.board.drop-ng {
+  box-shadow: 0 0 0 0.375rem var(--attack);
 }
 
 .is-dragging,
@@ -539,6 +550,15 @@ header {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
+.bench.drop-ok,
+.bench.drop-ng {
+  border-radius: 0.625rem;
+  outline: 0.25rem solid var(--move);
+}
+.bench.drop-ng {
+  outline-color: var(--attack);
+}
+
 .slot,
 .card {
   display: grid;
@@ -618,7 +638,9 @@ header {
   display: none;
   position: absolute;
   inset: 0;
-  place-items: center;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
   border: 0.1875rem dashed var(--ink);
   border-radius: 0.75rem;
   background: var(--gold);
@@ -626,7 +648,15 @@ header {
 }
 
 .can-sell .sell {
-  display: grid;
+  display: flex;
+}
+
+.sell.drop-ok {
+  border: 0.1875rem solid #fff;
+  color: #fff;
+  background: var(--move);
+  box-shadow: 0 0 0 0.25rem var(--move);
+  font-size: 1.125rem;
 }
 
 /* 戦闘画面 ------------------------------------------------------------ */

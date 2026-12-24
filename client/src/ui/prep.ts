@@ -56,6 +56,9 @@ export function showPrep(
     return drop.zone === 'bench' ? 'bench' : null
   }
 
+  const canDropZone = (zone: string, uid: number) =>
+    zone !== 'bench' || run.bench.filter((p) => p.uid !== uid).length < BENCH_SIZE
+
   const rotateSelected = () => {
     if (selected?.type !== 'piece') return
     const { uid } = selected
@@ -118,6 +121,7 @@ export function showPrep(
       disabled: !canBuy(run, index),
       getBoardEl: () => boardEl,
       getBoard: () => run.board,
+      canDropZone: (zone) => canDropZone(zone, -1),
       onTap: () => {
         selected = { type: 'shop', index }
         commit(false)
@@ -152,6 +156,7 @@ export function showPrep(
       piece,
       getBoardEl: () => boardEl,
       getBoard: () => run.board,
+      canDropZone: (zone) => canDropZone(zone, piece.uid),
       onStart: () => {
         root
           .querySelector('.sell')!
