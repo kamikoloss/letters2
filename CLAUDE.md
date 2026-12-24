@@ -18,6 +18,5 @@ Backpack Battles や Super Auto Pets のような非同期対戦ゲームのプ�
 ## 書き方
 
 - 回答、コメント、コミットメッセージ、PR は日本語で書く
-- AI が作ったコミットと PR のタイトルは、頭に 🤖 を付ける
 - 末尾のセミコロンは使わない。整形は `npm run format`
 - コミット前に `npm run build` と `npm test` を通す
