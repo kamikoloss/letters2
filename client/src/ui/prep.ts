@@ -59,6 +59,12 @@ export function showPrep(
   const canDropZone = (zone: string, uid: number) =>
     zone !== 'bench' || run.bench.filter((p) => p.uid !== uid).length < BENCH_SIZE
 
+  /** 手持ちに入れると何番目の枠に入るかを示す. 手持ちの名辞は元の枠に戻る */
+  const showLanding = (uid: number) => {
+    const own = run.bench.findIndex((p) => p.uid === uid)
+    root.querySelectorAll('.slot')[own >= 0 ? own : run.bench.length]?.classList.add('landing')
+  }
+
   const rotateSelected = () => {
     if (selected?.type !== 'piece') return
     const { uid } = selected
@@ -100,7 +106,10 @@ export function showPrep(
     commit(sell(run, uid))
   }
 
-  const dropFail = (drop: Drop) => (drop.type === 'board' ? 'そこには置けません' : '')
+  const dropFail = (drop: Drop) => {
+    if (drop.type === 'board') return 'そこには置けません'
+    return drop.zone === 'bench' ? '手持ちがいっぱいです' : ''
+  }
 
   const shopCard = (wordId: string | null, index: number) => {
     if (!wordId) return h('div', { class: 'card sold' }, '売切')
@@ -122,6 +131,7 @@ export function showPrep(
       getBoardEl: () => boardEl,
       getBoard: () => run.board,
       canDropZone: (zone) => canDropZone(zone, -1),
+      onStart: () => showLanding(-1),
       onTap: () => {
         selected = { type: 'shop', index }
         commit(false)
@@ -131,7 +141,7 @@ export function showPrep(
         const to = toDestination(drop)
         const ok = to !== null && buy(run, index, to)
         if (ok) selected = { type: 'piece', uid }
-        commit(ok, to === 'bench' ? '手持ちがいっぱいです' : dropFail(drop))
+        commit(ok, dropFail(drop))
       },
     })
     return card
@@ -158,6 +168,7 @@ export function showPrep(
       getBoard: () => run.board,
       canDropZone: (zone) => canDropZone(zone, piece.uid),
       onStart: () => {
+        showLanding(piece.uid)
         root
           .querySelector('.sell')!
           .replaceChildren('ここで売る ', createCoins(getSellPrice(piece.wordId), '+'))
@@ -172,6 +183,8 @@ export function showPrep(
         if (drop.type === 'zone' && drop.zone === 'sell') return sellPiece(piece.uid)
         selected = { type: 'piece', uid: piece.uid }
         const to = toDestination(drop)
+        // 手持ちの中では並べ替えない
+        if (to === 'bench' && !getPlaced(piece.uid)) return commit(false)
         commit(to !== null && move(run, piece.uid, to), dropFail(drop))
       },
     })
