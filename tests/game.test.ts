@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Battle, FIELD_WIDTH, TIME_LIMIT, type Side } from '../game/battle'
+import { Battle, FIELD_WIDTH, SQUEEZE_INTERVAL, SQUEEZE_START, TIME_LIMIT, type Side } from '../game/battle'
 import { checkPlacement, getCells, isValidBoard, isValidLayout, type PlacedPiece } from '../game/board'
 import { createBotBoard, createStrongBotBoard } from '../game/opponent'
 import { buildProgram, countFrames, getMaxHp } from '../game/program'
@@ -359,6 +359,55 @@ describe('戦闘', () => {
     expect(battle.finish()).toBe('lose')
     expect(battle.time).toBe(TIME_LIMIT)
   })
+  it('体力が動かないと両側の壁が迫り, 隣り合うまで狭まる', () => {
+    const battle = start(['open'], ['open'], [0, 7])
+    run(battle, SQUEEZE_START)
+    expect(battle.squeezed).toBe(0)
+    expect(run(battle, 1)).toContainEqual({ type: 'squeeze' })
+    // 壁に触れていない側は動かない
+    expect(battle.fighters.map(({ x }) => x)).toEqual([1, 7])
+    run(battle, SQUEEZE_INTERVAL * 3)
+    expect(battle.squeezed).toBe(4)
+    expect(battle.fighters.map(({ x }) => x)).toEqual([4, 5])
+    run(battle, SQUEEZE_INTERVAL * 2)
+    expect(battle.squeezed).toBe(4)
+  })
+  it('壁に運ばれても, 動作は中断しない', () => {
+    const battle = start(['punch'], ['punch'], [0, 9])
+    // 5 フレームの名辞なので, 41 フレーム目は 1 文字目になる. 2 文字目で運ばれるようにずらす
+    battle.fighters.forEach(({ cursor }) => (cursor.letter = 1))
+    run(battle, SQUEEZE_START + 1)
+    expect(battle.fighters.map(({ x }) => x)).toEqual([1, 8])
+    for (const { cursor, stun, hp, maxHp } of battle.fighters) {
+      expect(cursor).toEqual({ step: 0, letter: 2 })
+      expect(stun).toBe(0)
+      expect(hp).toBe(maxHp)
+    }
+  })
+  it('体力が減ると, 壁が迫るまでの時間を数え直す. 迫った壁は戻らない', () => {
+    const battle = start(['open'], ['open'])
+    run(battle, SQUEEZE_START + 1)
+    battle.fighters[1].x = 6
+    battle.fighters[0].x = 5
+    battle.fighters[0].program.splice(0, 1, ...start(['jab'], ['open']).fighters[0].program)
+    battle.fighters[0].cursor = { step: 0, letter: 0 }
+    run(battle, 2)
+    expect(lost(battle, 1)).toBe(70)
+    battle.fighters[0].program.splice(0, 1, ...start(['open'], ['open']).fighters[0].program)
+    battle.fighters[0].cursor = { step: 0, letter: 0 }
+    run(battle, SQUEEZE_START)
+    expect(battle.squeezed).toBe(1)
+    run(battle, 1)
+    expect(battle.squeezed).toBe(2)
+  })
+  it('壁に運ばれた相手とすれ違う弾も当たる', () => {
+    const battle = start(['open'], ['open'], [7, 0])
+    run(battle, SQUEEZE_START)
+    const wave = { id: 99, side: 0, x: 1, prevX: 2, dir: -1, interval: 1, age: 0, life: Infinity } as const
+    battle.waves.push({ ...wave, damage: 65, step: 0, isWeak: false, passReason: null })
+    run(battle, 1)
+    expect(lost(battle, 1)).toBe(65)
+  })
   it('当たり判定の表示は, 射程と高さに合う', () => {
     const hits = (battle: Battle) => battle.boxes.filter((b) => b.kind === 'hit').map(({ x, y }) => [x, y])
     const punch = start(['punch'], ['open'], [2, 7])
@@ -386,7 +435,9 @@ describe('戦闘', () => {
         for (const side of [0, 1] as const) {
           const isHit = events.some(
             (e) =>
-              e.side === side && ['hit', 'guard', 'guardBreak', 'armor', 'parry', 'reflect'].includes(e.type),
+              'side' in e &&
+              e.side === side &&
+              ['hit', 'guard', 'guardBreak', 'armor', 'parry', 'reflect'].includes(e.type),
           )
           const isOverlapping = battle.boxes.some(
             (a) =>
@@ -411,8 +462,8 @@ describe('戦闘', () => {
         battle.step()
         const [p, q] = battle.fighters
         expect(p.x).not.toBe(q.x)
-        expect(Math.min(p.x, q.x)).toBeGreaterThanOrEqual(0)
-        expect(Math.max(p.x, q.x)).toBeLessThan(FIELD_WIDTH)
+        expect(Math.min(p.x, q.x)).toBeGreaterThanOrEqual(battle.squeezed)
+        expect(Math.max(p.x, q.x)).toBeLessThan(FIELD_WIDTH - battle.squeezed)
       }
       expect(battle.result).toBe(flip[new Battle(b, a).finish()])
     }

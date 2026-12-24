@@ -99,6 +99,7 @@ export function analyzeBattle(you: readonly PlacedPiece[], enemy: readonly Place
   while (!battle.result) {
     const hp = battle.fighters.map((fighter) => fighter.hp)
     for (const event of battle.step()) {
+      if (event.type === 'squeeze') continue
       const attacker: Side = event.side === 0 ? 1 : 0
       switch (event.type) {
         case 'attack':

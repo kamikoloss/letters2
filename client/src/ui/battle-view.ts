@@ -14,6 +14,8 @@ import { createBoardEl } from './piece'
 
 /** 等速のときの 1 フレームの長さ (ミリ秒) */
 const FRAME_MS = 200
+/** 壁が迫ったときに, 両者を止めて見せる時間 (ミリ秒). 速さに応じて短くなる */
+const SQUEEZE_HOLD_MS = 600
 const SPEEDS = [1, 2, 4]
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 
@@ -101,6 +103,7 @@ export function playBattle(
     const boxLayer = h('div', { class: 'boxes' })
     field.prepend(h('div', { class: 'grid' }, ...Array.from({ length: FIELD_WIDTH }, () => h('i'))))
     field.append(boxLayer)
+    field.prepend(h('div', { class: 'wall left' }), h('div', { class: 'wall right' }))
     let isDebug = loadDebug()
     const applyDebug = () => {
       field.classList.toggle('debug', isDebug)
@@ -197,6 +200,7 @@ export function playBattle(
 
     const draw = () => {
       battle.fighters.forEach(drawFighter)
+      field.style.setProperty('--squeezed', String(battle.squeezed))
       boxLayer.replaceChildren(
         ...battle.boxes.map(({ kind, x, y }) => h('span', { class: kind, style: `--x:${x};--y:${y}` })),
       )
@@ -220,8 +224,23 @@ export function playBattle(
       clock.textContent = `残り ${TIME_LIMIT - battle.time}F`
     }
 
+    const showPopup = (type: BattleEvent['type'], text: string, x: number) => {
+      const popup = h('span', { class: `popup ${type}` }, text)
+      popup.style.setProperty('--x', String(x))
+      popup.addEventListener('animationend', () => popup.remove())
+      field.append(popup)
+    }
+
     const animate = (event: BattleEvent) => {
       if (event.type === 'miss' || event.type === 'interrupt') return
+      if (event.type === 'squeeze') {
+        showPopup('squeeze', '壁が迫る！', (FIELD_WIDTH - 1) / 2)
+        if (!reducedMotion.matches) {
+          const shake = ['0', '-0.25rem', '0.25rem', '-0.25rem', '0.25rem', '0']
+          field.animate({ translate: shake }, SQUEEZE_HOLD_MS / speed)
+        }
+        return
+      }
       const { shark, current } = sides[event.side]
       if (event.type === 'condition') {
         current.classList.toggle('ng', !event.ok)
@@ -237,17 +256,15 @@ export function playBattle(
       }
       const text = getEventText(event)
       if (!text) return
-      const popup = h('span', { class: `popup ${event.type}` }, text)
-      popup.style.setProperty('--x', String(battle.fighters[event.side].x))
-      popup.addEventListener('animationend', () => popup.remove())
-      field.append(popup)
+      showPopup(event.type, text, battle.fighters[event.side].x)
     }
 
     const advance = () => {
-      if (battle.result) return
+      if (battle.result) return []
       const events = battle.step()
       draw()
       events.forEach(animate)
+      return events
     }
 
     const tick = (now: number) => {
@@ -256,7 +273,7 @@ export function playBattle(
       last = now
       while (elapsed >= FRAME_MS && !battle.result) {
         elapsed -= FRAME_MS
-        advance()
+        if (advance().some(({ type }) => type === 'squeeze')) elapsed -= SQUEEZE_HOLD_MS
       }
       if (!battle.result) return requestAnimationFrame(tick)
 

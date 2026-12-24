@@ -777,6 +777,24 @@ header {
   background: rgb(244 250 255 / 35%);
 }
 
+/* 膠着すると両側から迫る壁 */
+.wall {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: calc(var(--unit) * var(--squeezed, 0));
+  background: repeating-linear-gradient(45deg, var(--deep) 0 0.5rem, #4d638d 0.5rem 1rem);
+  transition: width var(--frame) linear;
+}
+
+.wall.left {
+  left: 0;
+}
+
+.wall.right {
+  right: 0;
+}
+
 /* デバッグ表示. 上半分が空中, 下半分が地上 */
 .grid,
 .boxes {
@@ -933,6 +951,10 @@ header {
 .popup.clash {
   color: var(--guard);
   font-size: 1.0625rem;
+}
+
+.popup.squeeze {
+  color: var(--deep);
 }
 
 @keyframes rise {
@@ -1358,7 +1380,8 @@ dialog .buttons {
 
 @media (prefers-reduced-motion: reduce) {
   .shark,
-  .wave {
+  .wave,
+  .wall {
     transition: none;
   }
 

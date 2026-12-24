@@ -1,5 +1,5 @@
 import { analyzeBattle, getHints } from '../../game/analysis'
-import { MAX_GUARD, TIME_LIMIT } from '../../game/battle'
+import { MAX_GUARD, SQUEEZE_START, TIME_LIMIT } from '../../game/battle'
 import { createBot } from '../../game/opponent'
 import { pick } from '../../game/rng'
 import {
@@ -116,6 +116,7 @@ function showHelp() {
     '攻撃はガードや受け止めに弱く、ガードや受け止めは投げに弱く、投げは出の早い攻撃やジャンプに弱いです。',
     `攻撃を受けると動作が中断します。ガードは ${MAX_GUARD} 回防ぐと切れて、しばらく使えません。`,
     '同じ攻撃を続けて出すと、威力が半分になります。',
+    `${SQUEEZE_START} フレームの間どちらの体力も減らないと、両側の壁が迫ってきます。壁に押されても、動作は止まりません。`,
     `体力を 0 にすれば勝ち。${TIME_LIMIT} フレームで決着しなければ、残り体力の割合で判定します。`,
     `勝つと星が 1 つ埋まり、${WINS_TO_CLEAR} つでクリア。負けるとハートが 1 つ減り、${MAX_LIVES} つ失うとゲームオーバーです。`,
     '盤面の外周 1 マスには、名辞を仮置きできます。残っている間は「たたかう」を押せません。',

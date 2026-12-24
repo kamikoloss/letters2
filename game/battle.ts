@@ -22,6 +22,12 @@ const ARMOR_RATE = 0.5
 /** 大きくのけぞっている時間と, その間の無敵時間. 無敵が先に切れるので追撃できる */
 const CRUMPLE_STUN = 10
 const CRUMPLE_INVINCIBLE = 4
+/** どちらの体力もこの時間減らなければ, 両側の壁が迫り始める */
+export const SQUEEZE_START = 40
+/** 迫り始めた後, 体力が減るまでこの間隔で迫り続ける */
+export const SQUEEZE_INTERVAL = 10
+/** 壁が迫っても残る幅 (マス). 両者が隣り合う */
+const MIN_WIDTH = 2
 const START_X = [2, FIELD_WIDTH - 3] as const
 
 export type Side = 0 | 1
@@ -124,6 +130,8 @@ export type BattleEvent =
   | { type: 'interrupt'; side: Side; step: number }
   | { type: 'clash'; side: Side; steps: [number, number] }
   | { type: 'condition'; side: Side; ok: boolean }
+  /** 両側の壁が 1 マスずつ迫った */
+  | { type: 'squeeze' }
 
 /** 実行中の動作. どの名辞によるものかを添える */
 type ActiveAction = Action & { step: number }
@@ -151,7 +159,6 @@ const SIDES = [0, 1] as const
 const other = (side: Side): Side => (side === 0 ? 1 : 0)
 /** 殴った相手に返す攻撃の性質. 距離は動かさない */
 const COUNTER_MELEE: Melee = { type: 'melee', range: 0, damage: 0, push: 0 }
-const isInField = (x: number) => x >= 0 && x < FIELD_WIDTH
 
 function createFighter(board: readonly PlacedPiece[], side: Side): Fighter {
   const maxHp = getMaxHp(board)
@@ -194,6 +201,10 @@ export class Battle {
   /** このフレームで判定に使ったマス. ノックバックで動く前の位置になる (デバッグ表示用) */
   boxes: Box[] = []
   time = 0
+  /** 両側の壁が, それぞれ何マス迫ったか */
+  squeezed = 0
+  /** どちらの体力も減っていない時間 */
+  private quietTime = 0
   /** fighters[0] から見た結果. 決着前は null */
   result: BattleResult | null = null
   private nextWaveId = 1
@@ -218,12 +229,15 @@ export class Battle {
     })
     const actions = SIDES.map((side) => this.advance(side, checks[side], events))
     const prevX = this.fighters.map(({ x }) => x)
+    const prevHp = this.fighters.map(({ hp }) => hp)
 
     this.move(actions)
+    const prevSqueezed = this.squeezed
+    this.squeeze(events)
     SIDES.forEach((side) => {
       setStance(this.fighters[side], actions[side])
     })
-    this.updateWaves(actions, events)
+    this.updateWaves(actions, prevSqueezed, events)
     this.boxes = []
     this.addHurtBoxes()
     const meleeHits = this.getMeleeHits(actions, isExecutingAttack, events)
@@ -232,8 +246,34 @@ export class Battle {
     SIDES.forEach((side) => {
       if (actions[side].some(({ type }) => type === 'melee')) this.fighters[side].air = 0
     })
+    const isQuiet = this.fighters.every(({ hp }, side) => hp === prevHp[side])
+    this.quietTime = isQuiet ? this.quietTime + 1 : 0
     this.judge()
     return events
+  }
+
+  /** squeezed は, 壁が迫ったマス数 */
+  private isInField(x: number, squeezed = this.squeezed): boolean {
+    return x >= squeezed && x < FIELD_WIDTH - squeezed
+  }
+
+  /**
+   * 膠着したら, 両側の壁を 1 マスずつ同時に迫らせる
+   *
+   * 壁に触れた側は運ばれるだけで, 動作は中断しない. 片方だけが止められる不公平をなくすため
+   */
+  private squeeze(events: BattleEvent[]): void {
+    const time = this.quietTime - SQUEEZE_START
+    if (time < 0 || time % SQUEEZE_INTERVAL !== 0) return
+    if (FIELD_WIDTH - this.squeezed * 2 <= MIN_WIDTH) return
+    this.squeezed++
+    const [left, right] = [...this.fighters].sort((a, b) => a.x - b.x)
+    const [min, max] = [this.squeezed, FIELD_WIDTH - 1 - this.squeezed]
+    // 運ばれた先に相手がいれば, 相手も一緒に運ばれる
+    left.x = Math.max(left.x, min)
+    right.x = Math.min(Math.max(right.x, left.x + 1), max)
+    left.x = Math.min(left.x, right.x - 1)
+    events.push({ type: 'squeeze' })
   }
 
   /** 条件の判断に使う, side から見た状況を返す */
@@ -255,7 +295,7 @@ export class Battle {
       enemyRecovering: word?.kind === 'attack' && !isPending,
       enemyGuarding: enemy.isGuarding && enemy.guard > 0,
       enemyShooting: isShooting,
-      enemyCornered: enemy.x <= 1 || enemy.x >= FIELD_WIDTH - 2,
+      enemyCornered: !this.isInField(enemy.x - 2) || !this.isInField(enemy.x + 2),
       selfLanded: self.hasLanded,
       selfBehind: self.hp * enemy.maxHp < enemy.hp * self.maxHp,
     }
@@ -321,7 +361,8 @@ export class Battle {
       const from = [a.x, b.x]
       const to = SIDES.map((side) => {
         const { x, facing } = this.fighters[side]
-        return Math.max(0, Math.min(FIELD_WIDTH - 1, x + facing * (pair[side]?.dx ?? 0)))
+        const max = FIELD_WIDTH - 1 - this.squeezed
+        return Math.max(this.squeezed, Math.min(max, x + facing * (pair[side]?.dx ?? 0)))
       })
       const isWalkSwap = to[0] === from[1] && to[1] === from[0]
       // 同じマスに入ろうとしたら 1 マス手前で止まる. それでも重なるなら動かない
@@ -343,7 +384,7 @@ export class Battle {
     b.facing = a.x < b.x ? -1 : 1
   }
 
-  private updateWaves(actions: ActiveAction[][], events: BattleEvent[]): void {
+  private updateWaves(actions: ActiveAction[][], prevSqueezed: number, events: BattleEvent[]): void {
     for (const wave of this.waves) {
       wave.prevX = wave.x
       wave.age++
@@ -388,9 +429,10 @@ export class Battle {
     this.waves = this.waves.filter((wave) => {
       if (clashed.has(wave)) return false
       const isExpired = wave.age >= wave.life
-      if (isInField(wave.x) && !isExpired) return true
+      // 壁に運ばれた相手とすれ違う弾が, 当たる前に消えないよう, 迫る前の広さで判断する
+      if (this.isInField(wave.x, prevSqueezed) && !isExpired) return true
       // 地上の相手は通り抜けられないので, 無敵でなければ跳んでかわされている
-      const reason = wave.passReason ?? (isExpired ? 'expired' : 'air')
+      const reason = wave.passReason ?? (isExpired || wave.interval === 0 ? 'expired' : 'air')
       events.push({ type: 'miss', side: wave.side, step: wave.step, reason })
       return false
     })
@@ -400,7 +442,7 @@ export class Battle {
     const isAdded = this.boxes.some(
       ({ kind, side, x, y }) => kind === box.kind && side === box.side && x === box.x && y === box.y,
     )
-    if (isInField(box.x) && !isAdded) this.boxes.push(box)
+    if (this.isInField(box.x) && !isAdded) this.boxes.push(box)
   }
 
   /** 無敵の間は攻撃を受けないので出さない */
@@ -579,7 +621,7 @@ export class Battle {
         if (Math.abs(hit.push) <= i) continue
         const { target, dir, push, melee } = hit
         const x = to[target] + dir * Math.sign(push)
-        if (isInField(x)) {
+        if (this.isInField(x)) {
           to[target] = x
           continue
         }
@@ -598,7 +640,7 @@ export class Battle {
         // 壁際では, 殴った側が押し戻される
         const enemy = this.fighters[other(target)]
         const x = enemy.x - dir
-        if (isInField(x) && x !== this.fighters[target].x) enemy.x = x
+        if (this.isInField(x) && x !== this.fighters[target].x) enemy.x = x
       }
     }
   }
