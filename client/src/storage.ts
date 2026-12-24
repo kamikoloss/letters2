@@ -1,4 +1,4 @@
-import { isValidBoard } from '../../game/board'
+import { isValidLayout } from '../../game/board'
 
 import { getBoardPrice, type Run } from '../../game/run'
 import { hasWord } from '../../game/words'
@@ -37,7 +37,7 @@ export function loadRun(): Run | null {
     // 枠の番号がない古い保存データは, 左から順に入れる
     run.bench = run.bench.map((p, i) => ({ ...p, slot: p.slot ?? i }))
     // つづりや形が変わって正しく置けなくなった盤面は, 買値で払い戻す
-    if (!isValidBoard(run.board)) {
+    if (!isValidLayout(run.board)) {
       run.coins += getBoardPrice(run.board)
       run.board = []
     }

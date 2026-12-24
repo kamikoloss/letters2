@@ -1,9 +1,10 @@
-import { checkPlacement, getCells, type Piece } from '../../../game/board'
+import { checkPlacement, getCells, isOnBoard, type Piece } from '../../../game/board'
 import { buildProgram, countFrames, getMaxHp } from '../../../game/program'
 import {
   BENCH_SIZE,
   REROLL_COST,
   buy,
+  canBattle,
   canBench,
   canBuy,
   findPiece,
@@ -51,6 +52,9 @@ export function showPrep(
     render()
   }
 
+  /** 外周に仮置きした名辞を除いた, 実際に動く盤面 */
+  const getActive = () => run.board.filter(isOnBoard)
+
   const isSelected = (uid: number) => selected?.type === 'piece' && selected.uid === uid
 
   const getPlaced = (uid: number) => run.board.find((p) => p.uid === uid)
@@ -81,16 +85,18 @@ export function showPrep(
     for (let i = 1; i < 4; i++) {
       const rot = (piece.rot + i) % 4
       const [bx, by] = getCells({ ...piece, rot })[0]
-      for (const [dx, dy] of [
+      const spots = [
         [0, 0],
         [1, 0],
         [-1, 0],
         [0, 1],
         [0, -1],
-      ]) {
-        const to = { x: piece.x + ax - bx + dx, y: piece.y + ay - by + dy, rot }
-        if (checkPlacement(run.board, { ...piece, ...to }).ok) return commit(move(run, piece.uid, to))
-      }
+      ]
+        .map(([dx, dy]) => ({ ...piece, x: piece.x + ax - bx + dx, y: piece.y + ay - by + dy, rot }))
+        .filter((to) => checkPlacement(run.board, to).ok)
+      // 外周よりも, 盤面に収まる場所を優先する
+      const to = spots.find(isOnBoard) ?? spots[0]
+      if (to) return commit(move(run, piece.uid, to))
     }
     commit(false, 'ここでは回せません')
   }
@@ -213,7 +219,7 @@ export function showPrep(
     const wordId = piece?.wordId ?? run.shop[shopIndex]
     if (!wordId) return h('div', { class: 'info' })
     const placed = piece && getPlaced(piece.uid)
-    const program = buildProgram(run.board)
+    const program = buildProgram(getActive())
     const order = program.findIndex((step) => step.piece.uid === placed?.uid)
     const word = getWord(wordId)
     const button = (label: string, onclick: () => void, disabled = false, coins?: HTMLElement) =>
@@ -227,6 +233,7 @@ export function showPrep(
         h('strong', {}, word.letters),
         ` ${word.meaning}`,
         order >= 0 && h('em', {}, `${order + 1} 番目`),
+        placed !== undefined && order < 0 && h('em', {}, '仮置き'),
       ),
       h('p', {}, word.description),
       createFrameMeter(wordId, program[order]?.frames),
@@ -271,6 +278,11 @@ export function showPrep(
       return attachOwned(el, piece)
     })
 
+    const active = getActive()
+    const isStaging = active.length < run.board.length
+    const warning = message || (isStaging ? '外周を空けると、たたかえます' : '')
+    const summary = `1 周 ${countFrames(buildProgram(active))}F　体力 ${getMaxHp(active)}`
+
     root.replaceChildren(
       h(
         'div',
@@ -294,11 +306,7 @@ export function showPrep(
           'section',
           { class: 'main' },
           boardEl,
-          h(
-            'p',
-            { class: message ? 'message error' : 'message', role: 'status' },
-            message || `1 周 ${countFrames(buildProgram(run.board))}F　体力 ${getMaxHp(run.board)}`,
-          ),
+          h('p', { class: warning ? 'message error' : 'message', role: 'status' }, warning || summary),
         ),
         h(
           'section',
@@ -313,7 +321,7 @@ export function showPrep(
             { class: 'actions' },
             h(
               'button',
-              { type: 'button', class: 'primary fight', disabled: run.board.length === 0, onclick: onBattle },
+              { type: 'button', class: 'primary fight', disabled: !canBattle(run), onclick: onBattle },
               'たたかう',
             ),
             h('div', { class: 'sell', 'data-zone': 'sell' }),

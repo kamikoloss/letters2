@@ -1,4 +1,12 @@
-import { BOARD_SIZE, checkPlacement, getCells, type Piece, type PlacedPiece } from '../../../game/board'
+import {
+  BOARD_SIZE,
+  EDGE_SIZE,
+  checkPlacement,
+  getCells,
+  isInArea,
+  type Piece,
+  type PlacedPiece,
+} from '../../../game/board'
 import { h } from './dom'
 import { createPieceEl } from './piece'
 
@@ -8,7 +16,7 @@ const TOUCH_LIFT = 48
 
 export type Drop =
   | { type: 'board'; x: number; y: number; rot: number }
-  /** 盤面の外. zone は落とした場所の data-zone */
+  /** 盤面と外周の外. zone は落とした場所の data-zone */
   | { type: 'zone'; zone: string | null }
 
 interface DragOptions {
@@ -109,7 +117,7 @@ function startDrag(
     const cx = Math.floor((px - rect.left) / size)
     const cy = Math.floor((py - lift - rect.top) / size)
     marks.replaceChildren()
-    if (cx < 0 || cy < 0 || cx >= BOARD_SIZE || cy >= BOARD_SIZE) {
+    if (!isInArea(cx, cy, EDGE_SIZE)) {
       const zoneEl = document.elementFromPoint(px, py)?.closest<HTMLElement>('[data-zone]') ?? null
       const zone = zoneEl?.dataset.zone ?? null
       target = { type: 'zone', zone }
@@ -121,7 +129,7 @@ function startDrag(
     setOver(getBoardEl(), ok)
     for (const { x, y, state } of cells) {
       if (state === 'out') continue
-      const look = !ok && state === 'ok' ? 'blocked' : state
+      const look = !ok && (state === 'ok' || state === 'edge') ? 'blocked' : state
       marks.append(h('span', { class: `mark ${look}`, style: `--x:${x};--y:${y}` }))
     }
   }

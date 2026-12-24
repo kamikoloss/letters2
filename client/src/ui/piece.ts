@@ -1,4 +1,4 @@
-import { getCells, getSize, type Piece, type PlacedPiece } from '../../../game/board'
+import { getCells, getSize, isOnBoard, type Piece, type PlacedPiece } from '../../../game/board'
 import { buildProgram } from '../../../game/program'
 import { getPhases, getWord, type Phase } from '../../../game/words'
 import { h } from './dom'
@@ -33,7 +33,7 @@ export function createPieceEl(
   return el
 }
 
-/** 盤面全体を作る. pieceProps で名辞ごとの属性を足せる */
+/** 盤面全体を作る. 外周に仮置きした名辞には番号を付けない. pieceProps で名辞ごとの属性を足せる */
 export function createBoardEl(
   board: readonly PlacedPiece[],
   pieceProps: (piece: PlacedPiece) => Record<string, string | number> = () => ({}),
@@ -44,9 +44,14 @@ export function createBoardEl(
   const overlays: HTMLElement[] = []
   const firstCells = new Map<string, number>()
 
-  buildProgram(board).forEach(({ piece, word }, order) => {
+  const program = buildProgram(board.filter(isOnBoard)).map(({ piece }) => piece)
+  const staged = board.filter((piece) => !isOnBoard(piece))
+  ;[...program, ...staged].forEach((piece, order) => {
+    const { letters } = getWord(piece.wordId)
+    const isStaged = order >= program.length
     const pieceEl = createPieceEl(piece, { 'data-uid': piece.uid, ...pieceProps(piece) })
     pieceEl.classList.add('placed')
+    pieceEl.classList.toggle('staged', isStaged)
     pieceEl.style.setProperty('--px', String(piece.x))
     pieceEl.style.setProperty('--py', String(piece.y))
     el.append(pieceEl)
@@ -55,11 +60,11 @@ export function createBoardEl(
       const key = `${x},${y}`
       if (seen.has(key)) {
         overlays.unshift(
-          h('span', { class: 'cross', 'data-cell': key, style: `--x:${x};--y:${y}` }, word.letters[i]),
+          h('span', { class: 'cross', 'data-cell': key, style: `--x:${x};--y:${y}` }, letters[i]),
         )
       }
       seen.add(key)
-      if (i > 0) return
+      if (i > 0 || isStaged) return
       const shift = firstCells.get(key) ?? 0
       firstCells.set(key, shift + 1)
       overlays.push(

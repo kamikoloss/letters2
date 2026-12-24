@@ -1,10 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { Battle, FIELD_WIDTH, TIME_LIMIT, type Side } from '../game/battle'
-import { checkPlacement, getCells, isValidBoard, type PlacedPiece } from '../game/board'
+import { checkPlacement, getCells, isValidBoard, isValidLayout, type PlacedPiece } from '../game/board'
 import { createBotBoard, createStrongBotBoard } from '../game/opponent'
 import { buildProgram, countFrames, getMaxHp } from '../game/program'
 import { createRng } from '../game/rng'
-import { BENCH_SIZE, applyResult, buy, createRun, getRunStatus, move, reroll, sell } from '../game/run'
+import {
+  BENCH_SIZE,
+  applyResult,
+  buy,
+  canBattle,
+  createRun,
+  getRunStatus,
+  move,
+  reroll,
+  sell,
+} from '../game/run'
 import { LETTERS, WORDS } from '../game/words'
 
 const put = (uid: number, wordId: string, x: number, y: number, rot = 0): PlacedPiece => ({
@@ -41,10 +51,16 @@ describe('配置', () => {
     ])
     expect(getCells({ wordId: 'back', rot: 4 })).toEqual(getCells({ wordId: 'back', rot: 0 }))
   })
-  it('はみ出すと置けない', () => {
-    expect(checkPlacement([], put(1, 'jab', 3, 0)).ok).toBe(true)
-    expect(checkPlacement([], put(1, 'jab', 4, 0)).ok).toBe(false)
-    expect(checkPlacement([], put(1, 'jab', -1, 0)).ok).toBe(false)
+  it('外周の 1 マスまでは仮置きでき, その外には置けない', () => {
+    const states = (piece: PlacedPiece) => checkPlacement([], piece).cells.map(({ state }) => state)
+    expect(states(put(1, 'jab', 3, 0))).toEqual(['ok', 'ok', 'ok'])
+    expect(states(put(1, 'jab', 4, 0))).toEqual(['ok', 'ok', 'edge'])
+    expect(checkPlacement([], put(1, 'jab', 4, 0)).ok).toBe(true)
+    expect(checkPlacement([], put(1, 'jab', -1, -1)).ok).toBe(true)
+    expect(checkPlacement([], put(1, 'jab', 5, 0)).ok).toBe(false)
+    expect(checkPlacement([], put(1, 'jab', -2, 0)).ok).toBe(false)
+    expect(isValidLayout([put(1, 'jab', 4, 0)])).toBe(true)
+    expect(isValidBoard([put(1, 'jab', 4, 0)])).toBe(false)
   })
   it('同じ文字なら交差でき, 違う文字なら置けない', () => {
     const board = [put(1, 'read', 0, 1)] // K I T A
@@ -421,6 +437,17 @@ describe('進行', () => {
     expect(run.coins).toBe(3)
     expect(reroll(run, createRng(2))).toBe(true)
     expect(run.coins).toBe(2)
+  })
+  it('外周に名辞が残っている間は戦えない', () => {
+    const run = createRun(createRng(1))
+    run.shop = ['jab', 'jab', 'jab', 'jab', 'jab']
+    expect(canBattle(run)).toBe(false)
+    expect(buy(run, 0, { x: 0, y: 0, rot: 0 })).toBe(true)
+    expect(canBattle(run)).toBe(true)
+    expect(buy(run, 1, { x: 0, y: 6, rot: 0 })).toBe(true)
+    expect(canBattle(run)).toBe(false)
+    expect(move(run, 2, { x: 0, y: 5, rot: 0 })).toBe(true)
+    expect(canBattle(run)).toBe(true)
   })
   it('手持ちは枠を選んで入れられる', () => {
     const run = createRun(createRng(1))

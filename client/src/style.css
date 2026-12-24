@@ -20,14 +20,14 @@
  */
 :root {
   --stage-w: 390;
-  --stage-h: 690;
+  --stage-h: 710;
   font-size: min(16px * 2, 100vw / var(--stage-w) * 16, 100dvh / var(--stage-h) * 16);
 }
 
 @media (min-aspect-ratio: 1/1) {
   :root {
     --stage-w: 440;
-    --stage-h: 345;
+    --stage-h: 359;
   }
 }
 
@@ -266,6 +266,10 @@ header {
 .mark.ok {
   background: rgb(42 138 88 / 80%);
 }
+/* 置けるが, 仮置きになる */
+.mark.edge {
+  background: rgb(47 111 196 / 70%);
+}
 .mark.blocked {
   background: rgb(53 73 111 / 30%);
 }
@@ -306,7 +310,35 @@ header {
 }
 
 .prep .board {
-  --cell: 2.375rem;
+  --cell: 2.125rem;
+  margin: var(--cell);
+  border-radius: 0.25rem;
+}
+
+/* 外周の仮置きマス. 盤面の周りだけを塗り, 盤面とは違う弱い見た目にする */
+.prep .board::before {
+  content: '';
+  position: absolute;
+  inset: calc(var(--cell) * -1);
+  padding: calc(var(--cell) - 0.1875rem);
+  border-radius: 0.875rem;
+  background:
+    linear-gradient(var(--line) 1px, transparent 1px) 0 -1px / 100% var(--cell),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px) -1px 0 / var(--cell) 100%,
+    rgb(53 73 111 / 22%);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+/* 外周にはみ出して, まだ動かない名辞 */
+.staged {
+  opacity: 0.65;
+}
+
+.prep > header button {
+  min-height: 2rem;
 }
 
 .stats {
@@ -421,7 +453,6 @@ header {
   display: grid;
   justify-items: center;
   align-content: start;
-  padding-top: 0.1875rem;
 }
 
 .message {
@@ -554,7 +585,7 @@ header {
 .card {
   display: grid;
   place-items: center;
-  height: 2.875rem;
+  height: 2.625rem;
   min-height: 0;
   padding: 0;
   border-radius: 0.625rem;
@@ -565,7 +596,7 @@ header {
 
 .card {
   align-content: space-between;
-  height: 5rem;
+  height: 4.75rem;
   padding: 0.1875rem 0;
 }
 
@@ -1143,7 +1174,7 @@ dialog .buttons {
   }
 
   .prep .board {
-    --cell: 2rem;
+    --cell: 1.625rem;
   }
 
   /* 中身を .prep の格子に直接並べて, 説明だけ盤面の下に広げる */
@@ -1216,7 +1247,7 @@ dialog .buttons {
   .info {
     grid-row: 5;
     grid-column: 1 / -1;
-    height: 5.25rem;
+    height: 5.125rem;
   }
 
   /* 説明の右にボタンを置く */

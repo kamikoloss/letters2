@@ -1,5 +1,5 @@
 import type { BattleResult } from './battle'
-import { checkPlacement, type Piece, type PlacedPiece } from './board'
+import { checkPlacement, isValidBoard, type Piece, type PlacedPiece } from './board'
 import { pick, type Rng } from './rng'
 import { WORDS, getWord } from './words'
 
@@ -26,6 +26,7 @@ export interface Run {
   coins: number
   shop: (string | null)[]
   bench: BenchPiece[]
+  /** 外周に仮置きした単語も含む */
   board: PlacedPiece[]
   nextUid: number
 }
@@ -117,6 +118,11 @@ export function findPiece(run: Run, uid: number): Piece | undefined {
 export function move(run: Run, uid: number, to: Destination): boolean {
   const piece = findPiece(run, uid)
   return !!piece && put(run, piece, to)
+}
+
+/** 盤面が空のときと, 外周に単語が残っているときは戦えない */
+export function canBattle(run: Run): boolean {
+  return run.board.length > 0 && isValidBoard(run.board)
 }
 
 export function getSellPrice(wordId: string): number {
