@@ -13,6 +13,8 @@ import { createPieceEl } from './piece'
 const DRAG_THRESHOLD = 6
 /** 指で隠れないように, タッチのときはつまんだ文字を少し上に表示する (px) */
 const TOUCH_LIFT = 48
+/** 指の太さの分だけ, 入った場所から少しはみ出しても出たことにしない (px) */
+const LEAVE_MARGIN = 16
 
 export type Drop =
   | { type: 'board'; x: number; y: number; rot: number }
@@ -107,6 +109,31 @@ function startDrag(
     ghost?.classList.toggle('over', next !== null)
   }
 
+  /** 指か, つまんでいる名辞の 1 文字でも el にかかっているか */
+  const touches = (el: HTMLElement) => {
+    const zone = el.getBoundingClientRect()
+    const dx = Math.max(zone.left - px, px - zone.right)
+    const dy = Math.max(zone.top - py, py - zone.bottom)
+    if (Math.max(dx, dy) < LEAVE_MARGIN) return true
+    return [...ghost!.querySelectorAll('.cell')].some((cell) => {
+      const { left, right, top, bottom } = cell.getBoundingClientRect()
+      return left < zone.right && right > zone.left && top < zone.bottom && bottom > zone.top
+    })
+  }
+
+  /**
+   * いまの置き先 (盤面か data-zone の要素) を返す.
+   * 境目で判定が揺れないように, 一度入った場所は出きるまで保つ
+   */
+  const findOver = (isInBoard: boolean): HTMLElement | null => {
+    const boardEl = getBoardEl()
+    if (isInBoard && overEl === boardEl) return boardEl
+    const zoneEl = document.elementFromPoint(px, py)?.closest<HTMLElement>('[data-zone]')
+    if (zoneEl) return zoneEl
+    if (isInBoard) return boardEl
+    return overEl && overEl !== boardEl && touches(overEl) ? overEl : null
+  }
+
   const update = () => {
     if (!ghost || !marks) return
     const size = cellSize()
@@ -117,16 +144,16 @@ function startDrag(
     const cx = Math.floor((px - rect.left) / size)
     const cy = Math.floor((py - lift - rect.top) / size)
     marks.replaceChildren()
-    if (!isInArea(cx, cy, EDGE_SIZE)) {
-      const zoneEl = document.elementFromPoint(px, py)?.closest<HTMLElement>('[data-zone]') ?? null
-      const zone = zoneEl?.dataset.zone ?? null
+    const next = findOver(isInArea(cx, cy, EDGE_SIZE))
+    if (next !== getBoardEl()) {
+      const zone = next?.dataset.zone ?? null
       target = { type: 'zone', zone }
-      return setOver(zoneEl, zone !== null && canDropZone(zone))
+      return setOver(next, zone !== null && canDropZone(zone))
     }
     const placed = { ...piece, rot, x: cx - gx, y: cy - gy }
     const { ok, cells } = checkPlacement(getBoard(), placed)
     target = { type: 'board', x: placed.x, y: placed.y, rot }
-    setOver(getBoardEl(), ok)
+    setOver(next, ok)
     for (const { x, y, state } of cells) {
       if (state === 'out') continue
       const look = !ok && (state === 'ok' || state === 'edge') ? 'blocked' : state
