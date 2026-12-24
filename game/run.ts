@@ -11,6 +11,12 @@ export const REROLL_COST = 1
 export const WINS_TO_CLEAR = 7
 export const MAX_LIVES = 4
 
+/** 手持ちの単語 */
+export interface BenchPiece extends Piece {
+  /** 入っている枠 (0 から BENCH_SIZE - 1) */
+  slot: number
+}
+
 /** 1 プレイ分の状態. そのまま JSON で保存する */
 export interface Run {
   id: string
@@ -19,13 +25,13 @@ export interface Run {
   lives: number
   coins: number
   shop: (string | null)[]
-  bench: Piece[]
+  bench: BenchPiece[]
   board: PlacedPiece[]
   nextUid: number
 }
 
-/** 単語の置き場所 */
-export type Destination = 'bench' | { x: number; y: number; rot: number }
+/** 単語の置き場所. 'bench' は手持ちの空いている最初の枠 */
+export type Destination = 'bench' | { slot: number } | { x: number; y: number; rot: number }
 
 export function rollShop(rng: Rng): string[] {
   return Array.from({ length: SHOP_SIZE }, () => pick(WORDS, rng).id)
@@ -45,15 +51,31 @@ export function createRun(rng: Rng): Run {
   }
 }
 
+/** 手持ちの枠に入れられるか. 埋まっている枠には, 手持ちの単語だけが入れ替えで入れる */
+export function canBench(run: Run, uid: number, slot: number): boolean {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= BENCH_SIZE) return false
+  return run.bench.every((p) => p.slot !== slot) || run.bench.some((p) => p.uid === uid)
+}
+
 /**
  * 単語を置く. 置けない場合は何も変えずに false を返す
  */
 function put(run: Run, piece: Piece, to: Destination): boolean {
   const without = <T extends Piece>(list: T[]) => list.filter(({ uid }) => uid !== piece.uid)
   if (to === 'bench') {
-    const bench = without(run.bench)
-    if (bench.length >= BENCH_SIZE) return false
-    run.bench = [...bench, { uid: piece.uid, wordId: piece.wordId, rot: piece.rot }]
+    const slot = Array.from({ length: BENCH_SIZE }, (_, i) => i).find((i) =>
+      run.bench.every((p) => p.slot !== i),
+    )
+    return slot !== undefined && put(run, piece, { slot })
+  }
+  if ('slot' in to) {
+    const { slot } = to
+    if (!canBench(run, piece.uid, slot)) return false
+    const from = run.bench.find((p) => p.uid === piece.uid)?.slot
+    const others = without(run.bench).map((p) =>
+      p.slot === slot && from !== undefined ? { ...p, slot: from } : p,
+    )
+    run.bench = [...others, { uid: piece.uid, wordId: piece.wordId, rot: piece.rot, slot }]
     run.board = without(run.board)
     return true
   }

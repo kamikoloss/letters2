@@ -4,6 +4,7 @@ import {
   BENCH_SIZE,
   REROLL_COST,
   buy,
+  canBench,
   canBuy,
   findPiece,
   getSellPrice,
@@ -27,6 +28,9 @@ interface PrepHandlers {
 }
 
 type Selection = { type: 'shop'; index: number } | { type: 'piece'; uid: number } | null
+
+/** 手持ちの枠の data-zone から, 枠の番号を取り出す */
+const toSlot = (zone: string | null) => (zone?.startsWith('bench:') ? Number(zone.slice(6)) : null)
 
 /** 準備画面 (買い物と配置) を表示し, 後片付け用の関数を返す */
 export function showPrep(
@@ -53,16 +57,13 @@ export function showPrep(
 
   const toDestination = (drop: Drop): Destination | null => {
     if (drop.type === 'board') return drop
-    return drop.zone === 'bench' ? 'bench' : null
+    const slot = toSlot(drop.zone)
+    return slot === null ? null : { slot }
   }
 
-  const canDropZone = (zone: string, uid: number) =>
-    zone !== 'bench' || run.bench.filter((p) => p.uid !== uid).length < BENCH_SIZE
-
-  /** 手持ちに入れると何番目の枠に入るかを示す. 手持ちの名辞は元の枠に戻る */
-  const showLanding = (uid: number) => {
-    const own = run.bench.findIndex((p) => p.uid === uid)
-    root.querySelectorAll('.slot')[own >= 0 ? own : run.bench.length]?.classList.add('landing')
+  const canDropZone = (zone: string, uid: number) => {
+    const slot = toSlot(zone)
+    return slot === null || canBench(run, uid, slot)
   }
 
   const rotateSelected = () => {
@@ -108,7 +109,7 @@ export function showPrep(
 
   const dropFail = (drop: Drop) => {
     if (drop.type === 'board') return 'そこには置けません'
-    return drop.zone === 'bench' ? '手持ちがいっぱいです' : ''
+    return toSlot(drop.zone) === null ? '' : 'その枠は埋まっています'
   }
 
   const shopCard = (wordId: string | null, index: number) => {
@@ -131,7 +132,6 @@ export function showPrep(
       getBoardEl: () => boardEl,
       getBoard: () => run.board,
       canDropZone: (zone) => canDropZone(zone, -1),
-      onStart: () => showLanding(-1),
       onTap: () => {
         selected = { type: 'shop', index }
         commit(false)
@@ -168,7 +168,6 @@ export function showPrep(
       getBoard: () => run.board,
       canDropZone: (zone) => canDropZone(zone, piece.uid),
       onStart: () => {
-        showLanding(piece.uid)
         root
           .querySelector('.sell')!
           .replaceChildren('ここで売る ', createCoins(getSellPrice(piece.wordId), '+'))
@@ -183,8 +182,6 @@ export function showPrep(
         if (drop.type === 'zone' && drop.zone === 'sell') return sellPiece(piece.uid)
         selected = { type: 'piece', uid: piece.uid }
         const to = toDestination(drop)
-        // 手持ちの中では並べ替えない
-        if (to === 'bench' && !getPlaced(piece.uid)) return commit(false)
         commit(to !== null && move(run, piece.uid, to), dropFail(drop))
       },
     })
@@ -258,13 +255,15 @@ export function showPrep(
       attachOwned(boardEl.querySelector<HTMLElement>(`[data-uid="${piece.uid}"]`)!, piece)
 
     const bench = Array.from({ length: BENCH_SIZE }, (_, i) => {
-      const piece = run.bench[i]
-      if (!piece) return h('div', { class: 'slot' })
+      const piece = run.bench.find((p) => p.slot === i)
+      const zone = `bench:${i}`
+      if (!piece) return h('div', { class: 'slot empty', 'data-zone': zone })
       const el = h(
         'button',
         {
           type: 'button',
           class: `slot ${isSelected(piece.uid) ? 'selected' : ''}`,
+          'data-zone': zone,
           'aria-label': getLabel(getWord(piece.wordId)),
         },
         h('span', { class: 'fit' }, createPieceEl(piece)),
@@ -306,7 +305,7 @@ export function showPrep(
           { class: 'side' },
           infoPanel(),
           h('h2', {}, '手持ち'),
-          h('div', { class: 'bench', 'data-zone': 'bench' }, ...bench),
+          h('div', { class: 'bench' }, ...bench),
           h('div', { class: 'shop-head' }, h('h2', {}, 'ショップ'), rerollButton()),
           h('div', { class: 'shop' }, ...run.shop.map(shopCard)),
           h(

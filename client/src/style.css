@@ -603,9 +603,19 @@ header {
   outline: 0.1875rem solid var(--deep);
 }
 
-/* ドラッグ中は, 手持ちに入る枠を点線で示す. 重ねると色が付く */
-.slot.landing {
-  outline: 0.125rem dashed var(--deep);
+/* 枠の間のすき間に落としても, 近い方の枠に入るようにする */
+.slot {
+  position: relative;
+}
+.slot::before {
+  content: '';
+  position: absolute;
+  inset: -0.15625rem;
+}
+
+/* ドラッグ中は, 空いている枠を点線で示す. 重ねた枠だけに色が付く */
+.is-dragging .slot.empty {
+  outline: 0.125rem dashed var(--line);
   outline-offset: -0.125rem;
 }
 .slot.dragging {
@@ -614,11 +624,12 @@ header {
 .slot.dragging .fit {
   opacity: 0.35;
 }
-.drop-ok .slot.landing {
+.is-dragging .slot.drop-ok {
   outline-color: var(--move);
   background: #cfe8d6;
 }
-.drop-ng .slot {
+.is-dragging .slot.drop-ng {
+  outline-color: var(--attack);
   background: #f3d3d0;
 }
 

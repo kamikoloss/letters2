@@ -4,7 +4,7 @@ import { checkPlacement, getCells, isValidBoard, type PlacedPiece } from '../gam
 import { createBotBoard, createStrongBotBoard } from '../game/opponent'
 import { buildProgram, countFrames, getMaxHp } from '../game/program'
 import { createRng } from '../game/rng'
-import { applyResult, buy, createRun, getRunStatus, move, reroll, sell } from '../game/run'
+import { BENCH_SIZE, applyResult, buy, createRun, getRunStatus, move, reroll, sell } from '../game/run'
 import { LETTERS, WORDS } from '../game/words'
 
 const put = (uid: number, wordId: string, x: number, y: number, rot = 0): PlacedPiece => ({
@@ -421,6 +421,28 @@ describe('進行', () => {
     expect(run.coins).toBe(3)
     expect(reroll(run, createRng(2))).toBe(true)
     expect(run.coins).toBe(2)
+  })
+  it('手持ちは枠を選んで入れられる', () => {
+    const run = createRun(createRng(1))
+    run.shop = ['jab', 'jab', 'jab', 'jab', 'jab']
+    run.coins = 100
+    const slots = () => Object.fromEntries(run.bench.map((p) => [p.uid, p.slot]))
+    expect(buy(run, 0, { slot: 4 })).toBe(true)
+    expect(buy(run, 1, { slot: 4 })).toBe(false) // 埋まっている
+    expect(buy(run, 1, { slot: BENCH_SIZE })).toBe(false) // 枠がない
+    expect(buy(run, 1, 'bench')).toBe(true)
+    expect(slots()).toEqual({ 1: 4, 2: 0 })
+    expect(move(run, 2, { slot: 4 })).toBe(true) // 入れ替え
+    expect(slots()).toEqual({ 1: 0, 2: 4 })
+    expect(move(run, 1, { slot: 1 })).toBe(true)
+    expect(move(run, 1, { slot: 1 })).toBe(true) // 元の枠に戻す
+    expect(slots()).toEqual({ 1: 1, 2: 4 })
+    expect(buy(run, 2, { x: 0, y: 0, rot: 0 })).toBe(true)
+    expect(move(run, 3, { slot: 4 })).toBe(false) // 盤面からは入れ替えない
+    expect(move(run, 3, 'bench')).toBe(true)
+    expect(slots()).toEqual({ 1: 1, 2: 4, 3: 0 })
+    expect(sell(run, 1)).toBe(true)
+    expect(slots()).toEqual({ 2: 4, 3: 0 }) // 売っても詰めない
   })
   it('勝敗でクリアとゲームオーバーになる', () => {
     const rng = createRng(1)
