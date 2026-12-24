@@ -3,6 +3,7 @@ import {
   EDGE_SIZE,
   checkPlacement,
   getCells,
+  getSize,
   isInArea,
   type Piece,
   type PlacedPiece,
@@ -75,6 +76,9 @@ export function makeTappable(el: HTMLElement, onTap: () => void): void {
   })
 }
 
+const getZoneEl = (x: number, y: number) =>
+  document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-zone]') ?? null
+
 function startDrag(
   el: HTMLElement,
   down: PointerEvent,
@@ -89,6 +93,8 @@ function startDrag(
   let target: Drop = { type: 'zone', zone: null }
   /** いま反応させている置き先 */
   let overEl: HTMLElement | null = null
+  /** つまみ上げた手持ちの枠. 指が一度出たら null にする */
+  let home = el.closest<HTMLElement>('[data-zone]')
   let [px, py] = [down.clientX, down.clientY]
 
   const cellSize = () => getBoardEl().clientWidth / BOARD_SIZE
@@ -109,42 +115,52 @@ function startDrag(
     ghost?.classList.toggle('over', next !== null)
   }
 
-  /** 指か, つまんでいる名辞の 1 文字でも el にかかっているか */
-  const touches = (el: HTMLElement) => {
-    const zone = el.getBoundingClientRect()
-    const dx = Math.max(zone.left - px, px - zone.right)
-    const dy = Math.max(zone.top - py, py - zone.bottom)
-    if (Math.max(dx, dy) < LEAVE_MARGIN) return true
-    return [...ghost!.querySelectorAll('.cell')].some((cell) => {
-      const { left, right, top, bottom } = cell.getBoundingClientRect()
-      return left < zone.right && right > zone.left && top < zone.bottom && bottom > zone.top
-    })
+  /** x, y から margin 以内に el があるか */
+  const isNear = (el: HTMLElement, x: number, y: number, margin: number) => {
+    const { left, right, top, bottom } = el.getBoundingClientRect()
+    return Math.max(left - x, x - right, top - y, y - bottom) < margin
+  }
+
+  /** 名辞の中心から指の高さまで真下にたどり, 最初に見つかった置き先を返す */
+  const findBelow = (mx: number, my: number): HTMLElement | null => {
+    for (let y = my; y < py; y += 8) {
+      const zoneEl = getZoneEl(mx, y)
+      if (zoneEl) return zoneEl
+    }
+    return getZoneEl(mx, py)
   }
 
   /**
-   * いまの置き先 (盤面か data-zone の要素) を返す.
-   * 境目で判定が揺れないように, 一度入った場所は出きるまで保つ
+   * いまの置き先 (盤面か data-zone の要素) を返す. mx, my は見えている名辞の中心.
+   * 指ではなく名辞の中心がある場所を選び, そこに何もなければ, 指の高さまで真下に探す
    */
-  const findOver = (isInBoard: boolean): HTMLElement | null => {
+  const findOver = (mx: number, my: number, isInBoard: boolean): HTMLElement | null => {
+    // つまみ上げた直後に少し滑っただけで, 盤面へ動かさない
+    if (home && isNear(home, px, py, 0)) return home
+    home = null
     const boardEl = getBoardEl()
-    if (isInBoard && overEl === boardEl) return boardEl
-    const zoneEl = document.elementFromPoint(px, py)?.closest<HTMLElement>('[data-zone]')
-    if (zoneEl) return zoneEl
-    if (isInBoard) return boardEl
-    return overEl && overEl !== boardEl && touches(overEl) ? overEl : null
+    const zoneEl = getZoneEl(mx, my) ?? (isInBoard ? boardEl : findBelow(mx, my))
+    if (zoneEl || !overEl || overEl === boardEl) return zoneEl
+    // 境目で判定が揺れないように, 中心の 1 文字分か指が出きるまで保つ
+    const isStaying = isNear(overEl, mx, my, cellSize() / 2) || isNear(overEl, px, py, LEAVE_MARGIN)
+    return isStaying ? overEl : null
   }
 
   const update = () => {
     if (!ghost || !marks) return
     const size = cellSize()
-    const [gx, gy] = getCells({ ...piece, rot })[grab]
-    ghost.style.transform = `translate(${px - (gx + 0.5) * size}px, ${py - lift - (gy + 0.5) * size}px)`
+    const shape = getCells({ ...piece, rot })
+    const [gx, gy] = shape[grab]
+    const left = px - (gx + 0.5) * size
+    const top = py - lift - (gy + 0.5) * size
+    ghost.style.transform = `translate(${left}px, ${top}px)`
 
     const rect = getBoardEl().getBoundingClientRect()
     const cx = Math.floor((px - rect.left) / size)
     const cy = Math.floor((py - lift - rect.top) / size)
     marks.replaceChildren()
-    const next = findOver(isInArea(cx, cy, EDGE_SIZE))
+    const { w, h: height } = getSize(shape)
+    const next = findOver(left + (w * size) / 2, top + (height * size) / 2, isInArea(cx, cy, EDGE_SIZE))
     if (next !== getBoardEl()) {
       const zone = next?.dataset.zone ?? null
       target = { type: 'zone', zone }
